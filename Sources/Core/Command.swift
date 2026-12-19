@@ -46,10 +46,34 @@ enum SystemApp: String, CaseIterable, Equatable, Sendable {
     }
 }
 
+/// A match is a source line. Moving between matches only changes the view.
+enum MatchMove: Equatable, Sendable {
+    case previous, next, all, number(Int)
+
+    static func parse(_ text: String) -> Self? {
+        switch text {
+        case "previous match", "prior match": return .previous
+        case "next match": return .next
+        case "show all matches", "all matches": return .all
+        case "first match": return .number(1)
+        default:
+            for prefix in ["match ", "go to match "] where text.hasPrefix(prefix) {
+                let digits = text.dropFirst(prefix.count)
+                let spoken = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+                if let position = spoken.firstIndex(of: String(digits)) { return .number(position + 1) }
+                if !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+                   let number = Int(digits) { return .number(number) }
+            }
+            return nil
+        }
+    }
+}
+
 enum Command: Equatable, Sendable {
     case preview(SystemApp)
     case unsupportedApp
     case find(String)
+    case matches(MatchMove)
     case textTool(TextTool)
     case writing(WritingTool)
     case read
@@ -96,6 +120,7 @@ enum Command: Equatable, Sendable {
         if let last = clean.last, ".?!".contains(last) { clean.removeLast() }
         if clean.lowercased().hasSuffix(" please") { clean.removeLast(7) }
         let lower = clean.lowercased()
+        if let move = MatchMove.parse(lower) { return .matches(move) }
         if let tool = WritingTool.match(lower) { return .writing(tool) }
         if Coach.topic(clean) != nil { return .question(clean) }
         if let tool = TextTool.match(lower) { return .textTool(tool) }

@@ -20,7 +20,7 @@ Find text, dictate a draft, get a guided walkthrough, or ask about a window you 
 
 Igris uses the Mac’s own speech, text recognition, and optional language model. It has no API keys, web service, analytics, third-party packages, or background server. The **Built-ins only** switch keeps the language model off. Search, calculations, text extraction, and six guided Mac tasks still work.
 
-**Version 1.0.0 is a source release.** Build it on your Mac with Apple’s developer tools. There is no Developer ID–signed, notarized download for this version. Never disable Gatekeeper to run Igris. See [Apple’s guide to opening Mac apps safely](https://support.apple.com/en-us/102445).
+**Version 1.1.0 is a source release.** Build it on your Mac with Apple’s developer tools. There is no Developer ID–signed, notarized download for this version. Never disable Gatekeeper to run Igris. See [Apple’s guide to opening Mac apps safely](https://support.apple.com/en-us/102445).
 
 ## Build and open
 
@@ -43,7 +43,7 @@ The deployment target is macOS 14. Some features have newer requirements. Buildi
 ## First minute
 
 1. Click **Find “Gate”**. Igris reads a fictional boarding pass with Vision and highlights **Gate B12**. The demo needs no microphone or window sharing.
-2. Ask **What time is boarding?** Igris quotes the time directly from the ticket. Look for the zero-token label.
+2. Ask **What time is boarding?** Igris quotes the time directly from the ticket. Look for the zero-token label. Then type **Find boarding** and press **⌘G** to move between the two matches.
 3. Press **⌘N**, then type **Show me how to save as PDF**. Follow the cards with **Next step** or **Previous**. Read aloud plays the current card.
 4. Press **⌘K**, search among 50 commands, then use the pin icon. The three most recent pins fit on Home. Type **Arise** for a greeting.
 
@@ -56,13 +56,17 @@ The deployment target is macOS 14. Some features have newer requirements. Buildi
 | Goal | What to do |
 | --- | --- |
 | Find a control | Ask `Find Export`, then choose one window in the system picker. Click the snapshot to enlarge it. |
+| Browse matches | Press ⌘G or ⇧⌘G. Say `Match 2` to select a line, then use **Read aloud** or **Copy line**. Choose **All** to return to the overview. |
 | Locate it on your Mac | Within 30 seconds, choose **Point & clear** on a supported match. The assistant clears the session and outlines the location briefly. You make the click. |
 | Inspect text | Paste into **Text**, or select text in a compatible Mac app and choose **Services → Inspect with Igris**. Review it and choose **Use text**. |
+| Look up a field | Paste `Meeting room: Aurora 912` in **Text**, choose **Use text**, then ask `What is the meeting room?` Igris can quote a unique labeled field without AI. |
 | Extract details | Try `Extract dates`, `Find action items`, `Extract prices`, `Sort lines`, or `Mask contact details`. Verify the result before copying. |
 | Write | Dictate a draft with ⇧⌘D, then edit or copy it. With Apple Intelligence, try `Polish text`, `Make it shorter`, or `Draft a reply`. Igris never sends it. |
 | Calculate | Try `15% of 240`, `Tip 18% on 45`, `12 miles to km` or `32 F to C`. |
 | Get help | Try `Time in Hyderabad`, `Shortcut for screenshot` or `Show me how to use Voice Control`. |
 | Open an app | Ask `Igris, open Notes`. Check the path in the preview and confirm. Igris verifies the Apple signature before opening it. |
+
+**Text limits.** Paste or share up to 64,000 UTF-8 bytes. Igris keeps the first 400 nonempty lines. Search shows the surrounding words for long paragraphs. Choose **Show text** to read or copy the entire imported passage. See [what changed in 1.1](CHANGELOG.md).
 
 **Scope.** Igris reads text from a single still image. It cannot interpret every icon or chart. A moved or obscured window can prevent an outline. Scrolling can make a location stale. Select the window again for a fresh view. This build has no general mouse, keyboard or Accessibility control over other apps.
 
@@ -75,6 +79,7 @@ The deployment target is macOS 14. Some features have newer requirements. Buildi
 | Shortcut | Action |
 | --- | --- |
 | ⌥⇧Space | Show the compact bar from another app, or clear and hide the active panel. If unavailable, Igris tries ⌃⌥I. |
+| ⌘G · ⇧⌘G | Move to the next or previous matching line in the full window. |
 | ⌘K | Search the command library. Use arrows and Return to select. |
 | ⇧⌘B | Switch between the compact bar and full window. |
 | ⌘D | Start or finish a spoken command. |

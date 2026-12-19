@@ -3,6 +3,10 @@ import AppKit
 extension Checks {
     @MainActor
     mutating func safeguards() async throws {
+        let original = "Meet at Café **today** and CAFE [tomorrow](example.org)"
+        let styled = ResultView.highlighted(original, query: "cafe")
+        expect(String(styled.characters) == original && styled.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.count == 2,
+               "Show literal punctuation and highlight matching words regardless of accents")
         let s = Session()
         let catalog = Catalog.tools
         expect(catalog.count == Set(catalog.map(\.id)).count, "Menu IDs are unique")
@@ -90,6 +94,15 @@ extension Checks {
         expect(s.offeredText == nil, "The draft is discarded on acceptance")
         s.clear()
         board.clearContents()
+        let shared = String(repeating: "Document review. ", count: 100) + "Keep this final sentence."
+        board.setString(shared, forType: .string)
+        service.inspect(board, userData: nil, error: &error)
+        expect(error == nil && s.offeredText == shared, "Review the complete Service selection")
+        s.acceptText(s.offeredText ?? "")
+        try await DesignChecks.settle(s)
+        expect(s.resultText == shared && s.source?.limited == false, "A Service also preserves long paragraphs")
+        s.clear()
+        board.clearContents()
         board.setString(String(repeating: "界", count: 22_000), forType: .string)
         service.inspect(board, userData: nil, error: &error)
         expect(error != nil && !s.writing && s.offeredText == nil, "Reject oversized service text")
@@ -109,12 +122,56 @@ extension Checks {
         s.pointOut = { _, _ in pointed = true; return true }
         if let label = s.answer?.highlights.first { s.showOnMac(label) }
         expect(!pointed, "No physical marker on demo")
+        s.submit("Find boarding")
+        try await DesignChecks.settle(s)
+        let hits = s.answer?.highlights ?? []
+        expect(hits.count >= 2 && s.canBrowseMatches && s.matchIndex == nil, "Demo starts in overview")
+        s.finishVoice("Igris, next match.", complete: true, asDraft: false)
+        expect(s.matchIndex == 0 && s.focusedMatch == hits.first && s.work == nil, "Final speech selects the first label")
+        s.submit("Previous match")
+        expect(s.matchIndex == hits.count - 1 && s.focusedMatch == hits.last, "Wrap to the last label")
+        expect(s.resultText == hits.last?.text && s.spokenText == hits.last?.text, "Copy and speech follow focus")
+        s.moveMatch(.next)
+        expect(s.matchIndex == 0, "Wrap to the first label")
+        s.submit("Show all matches")
+        expect(s.focusedMatch == nil && s.resultText == s.answer?.body && s.answer?.modelAttempts == 0,
+               "Overview restores the complete result with no model calls")
+        s.submit("Match 2")
+        if let label = s.focusedMatch { s.showOnMac(label) }
+        expect(!pointed, "Focused demo labels still cannot point at the desktop")
         s.submit("What time is boarding?")
         try await DesignChecks.settle(s)
+        expect(s.matchIndex == nil && s.focusedMatch == nil, "A new answer resets focus")
         print("Demo follow-up:", s.answer?.body ?? "empty", s.answer?.usage ?? "empty")
         print("Boarding lines:", s.source?.find("boarding").map(\.text) ?? [])
         expect(s.answer?.body.contains("8:30") == true && s.answer?.modelAttempts == 0, "Flight question needs no model")
+        s.submit("Next match")
+        expect(s.answer?.body.contains("8:30") == true && !s.message.isEmpty && s.work == nil, "Single label stays visible")
         s.clear()
+        s.submit("Next match")
+        expect(s.work == nil && s.answer?.modelAttempts == 0 && s.preview == nil, "No model fallback for a navigation command")
+        s.clear()
+        let rows = (1...400).map { "Line \($0) · Open Notes" }.joined(separator: "\n")
+        s.submit("Find Open Notes")
+        s.acceptText(rows)
+        try await DesignChecks.settle(s)
+        expect(s.answer?.highlights.count == 400 && s.canBrowseMatches, "All matching pasted lines are reachable")
+        s.setCompact(true)
+        s.submit("Can you go to match 87 please?")
+        expect(!s.compact && s.matchIndex == 86 && s.resultText == "Line 87 · Open Notes", "Jump beyond overview and menu caps")
+        s.submit("match 401")
+        expect(s.matchIndex == 86 && !s.message.isEmpty, "Invalid position keeps the current match")
+        s.submit("Match 0")
+        expect(s.matchIndex == 86, "Numbers start at one")
+        s.submit("Match 400")
+        expect(s.resultText == "Line 400 · Open Notes" && s.preview == nil, "The final match is data")
+        s.moveMatch(.next)
+        expect(s.matchIndex == 0 && s.message.isEmpty, "Next wraps after the 400th match")
+        s.finishVoice("Next match", complete: false, asDraft: false)
+        expect(s.matchIndex == 0 && s.input == "Next match", "Partial speech cannot change focus")
+        s.clear()
+        expect(s.focusedMatch == nil && s.matchIndex == nil && s.resultText == nil && !s.canBrowseMatches,
+               "Clear discards all match state")
     }
 
     mutating func markerGeometry() {

@@ -58,6 +58,25 @@ enum PerformanceChecks {
         guard context.text.contains("Aurora"), context.text.utf8.count <= 1_500 else { throw Failure.badBudget }
         print("Source bytes:", report.text.utf8.count, "question context:", context.text.utf8.count,
               "summary context:", report.context(for: nil).text.utf8.count)
+        guard let fields = Document(plainText: "Meeting room: Aurora 912\nEvent coordinator: Mina") else { throw Failure.wrongAnswer }
+        try await measure("Parse and quote a labeled field", count: 250) { _ in
+            let answer = try await LocalModel.answer(Command.parse("What is the meeting room?"), in: fields)
+            guard answer.body == "Meeting room: Aurora 912" else { throw Failure.wrongAnswer }
+            guard answer.modelAttempts == 0 else { throw Failure.modelUsed }
+        }
+        let tail = "Aurora rehearsal in room 912. Contact team@example.org"
+        let paragraph = String(repeating: "Review the latest draft. ", count: 2_500) + tail
+        try await measure("Import, search and extract a long paragraph", count: 50) { _ in
+            guard let source = Document(plainText: paragraph), source.text == paragraph,
+                  source.find("room 912").count == 1, TextTool.emails.run(source).body == "team@example.org"
+            else { throw Failure.wrongAnswer }
+        }
+        guard let source = Document(plainText: paragraph) else { throw Failure.wrongAnswer }
+        try await measure("Rank long paragraph for a question", count: 50) { _ in
+            let excerpt = source.context(for: "Where is the Aurora rehearsal?")
+            guard excerpt.text.contains("room 912"), excerpt.text.utf8.count <= 1_500 else { throw Failure.badBudget }
+        }
+        print("Paragraph bytes:", paragraph.utf8.count, "question context:", source.context(for: "Where is the Aurora rehearsal?").text.utf8.count)
         print("Verified 1,000 timed built-in answers without a language model call.")
     }
 }

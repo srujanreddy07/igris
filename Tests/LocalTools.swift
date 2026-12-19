@@ -50,10 +50,94 @@ extension Checks {
         let conflicting = boarding + [Line(text: "Boarding 17:42", box: .zero)]
         expect(TextTool.lookup("When do I board?", in: Document(lines: conflicting)) == nil, "Two distinct times remain ambiguous")
         expect(TextTool.lookup("When do I board?", in: Document(lines: [boarding[0]])) == nil, "A heading is not a time")
+        let fields = Document(lines: ["Meeting room: Aurora 912", "Project owner = Mina", "Backup meeting room: 310",
+                                      "Order date: 2026-12-18", "Flight status: 12 minutes late"].map { Line(text: $0, box: .zero) })
+        expect(TextTool.lookup("What is the meeting room?", in: fields)?.body == "Meeting room: Aurora 912",
+               "Exact labels work without a model")
+        expect(TextTool.lookup("Who’s the project owner?", in: fields)?.body == "Project owner = Mina",
+               "Spoken contractions work for fields")
+        expect(TextTool.lookup("What is the order number?", in: fields) == nil, "An order date is not an identifier")
+        expect(TextTool.lookup("What is my flight number?", in: fields) == nil, "A delay is not a flight number")
+        expect(TextTool.lookup("What is the room?", in: fields) == nil, "Do not guess a partial label")
+        let conflicts = Document(lines: fields.lines + [Line(text: "MEETING ROOM: Ruby 313", box: .zero)])
+        expect(TextTool.lookup("What is the meeting room?", in: conflicts) == nil, "Repeated labels are ambiguous")
+        let sensitive = Document(lines: [Line(text: "Password: example", box: .zero)])
+        expect(TextTool.lookup("What is my password?", in: sensitive) == nil, "Skip masked fields")
         let privateText = "API_KEY: never-reveal-this\npassword = abcd\nPublic"
-        let scrubbed = LocalModel.scrub(privateText)
+        let scrubbed = PromptText.scrub(privateText)
         expect(!scrubbed.contains("abcd") && !scrubbed.contains("never-reveal-this") && scrubbed.contains("Public"), "Mask likely secrets")
         expect(LocalModel.greeting("Arise!")?.body.contains("my liege") == true, "Knight greeting")
+    }
+
+    mutating func longText() {
+        let paragraph = String(repeating: "The project draft is under review. ", count: 170)
+            + "The rehearsal is in Aurora room 912. Contact team@example.org"
+        guard let long = Document(plainText: paragraph),
+              let dense = Document(plainText: String(repeating: "文", count: 20_000)),
+              let single = Document(plainText: String(repeating: "a", count: 64_000)),
+              let many = Document(plainText: String(repeating: "\n   \nrow\r\n", count: 401)) else {
+            expect(false, "Accept bounded plain text")
+            return
+        }
+        expect(long.text == paragraph && !long.limited && long.lines.count == 1, "Keep the full paragraph")
+        expect(long.find("room 912").first?.text == paragraph, "Search a detail late in a line")
+        expect(TextTool.emails.run(long).body == "team@example.org", "Extract after character 500")
+        expect(!TextTool.redact.run(long).body.contains("team@example.org"), "Mask late contact details")
+        expect(TextTool.wordCount.run(long).body.hasSuffix("1 line"), "Do not count internal fragments as lines")
+        let question = "Where is the Aurora rehearsal?"
+        let context = long.context(for: question)
+        expect(context.truncated && context.text.contains("room 912") && context.text.utf8.count <= 1_500,
+               "Prioritize late answers in the question budget")
+        expect(WindowReadout.local(.question(question), document: long).body.contains("room 912"),
+               "Local excerpts also reach the end")
+        let multi = dense.context(for: nil)
+        expect(!multi.text.isEmpty && multi.text.utf8.count <= 2_400 && !multi.text.contains("�")
+               && dense.text.count == 20_000, "Preserve multibyte unbroken passages")
+        expect(single.text.utf8.count == 64_000 && TextTool.emails.run(single).highlights.isEmpty,
+               "Extract safely at exactly 64,000 bytes")
+        expect(Document(plainText: single.text + "z") == nil, "Reject oversized input")
+        expect(Document(plainText: String(repeating: "文", count: 21_334)) == nil, "Check bytes rather than character count")
+        expect(many.limited && many.lines.count == 400, "Only nonempty lines use the line budget")
+        let clean = Document(plainText: "Hello\u{202E}World\n\u{200B}\nSecond\tline")
+        expect(clean?.text == "Hello World\nSecond line", "Sanitize hidden controls in long-text imports")
+        let image = Document(lines: [Line(text: paragraph, box: .zero)])
+        expect(image.limited && image.text.count == 500, "Preserve the separate OCR cap")
+        let privateLine = "API_KEY: " + String(repeating: "synthetic ", count: 250) + "never-include-this"
+        let masked = Document(plainText: privateLine + "\n" + paragraph)?.context(for: "synthetic never include")
+        expect(masked?.text.contains("synthetic") == false && masked?.text.contains("never-include-this") == false,
+               "Mask before selecting fragments of a long secret")
+        let short = String(repeating: "secret:x\n", count: 160)
+        expect(PromptText.scrub(short).utf8.count <= short.utf8.count, "Masking cannot exceed the prompt budget")
+        let splitSecret = "Password:\nexample-passphrase\nAccess_token =\nsample-value\nPublic text"
+        let safe = Document(plainText: splitSecret)?.context(for: "What does it say?")
+        expect(safe?.text.contains("example-passphrase") == false && safe?.text.contains("sample-value") == false
+               && safe?.text.contains("Public text") == true, "Hide a value on the following line without losing the next field")
+        let marker = "Authorization: Bearer fictional-value"
+        expect(!PromptText.scrub(marker).contains("fictional-value"), "Mask an authorization assignment")
+        let limits = [(1_500, "question" as String?), (2_400, nil)]
+        for (size, query) in limits {
+            let exact = String(repeating: "文", count: size / 3)
+            let full = Document(plainText: exact)?.context(for: query)
+            let beyond = Document(plainText: exact + "a")?.context(for: query)
+            expect(full?.text == exact && full?.truncated == false, "Keep exactly \(size) bytes")
+            expect(beyond?.truncated == true && (beyond?.text.utf8.count ?? Int.max) <= size, "Enforce the \(size) byte budget")
+        }
+        let actionLine = String(repeating: "Due ", count: 15_999) + "now"
+        if let actions = Document(plainText: actionLine) {
+            let result = TextTool.actions.run(actions)
+            expect(result.body == actionLine && result.highlights.count == 1, "One action line despite many keywords")
+        }
+        let split = String(repeating: "z ", count: 236) + "Aurora room 912"
+        let filler = (1...24).map { "Item \($0) " + String(repeating: "x", count: 125) }.joined(separator: "\n")
+        if let edge = Document(plainText: filler + "\n" + split) {
+            let lookup = "Where is Aurora?"
+            let relevant = edge.relevant(to: lookup).map(\.text).joined(separator: " ")
+            let context = edge.context(for: lookup)
+            expect(relevant.contains("Aurora room 912") && context.text.contains("room 912")
+                   && context.text.utf8.count <= 1_500, "Keep a value across an excerpt boundary")
+        }
+        let prose = Document(plainText: "Total " + paragraph)
+        expect(prose.flatMap { TextTool.lookup("What is the total?", in: $0) } == nil, "Long prose is not a field")
     }
 
     @MainActor
@@ -80,5 +164,32 @@ extension Checks {
         expect(s.answer?.title == "Key lines" && s.answer?.modelAttempts == 0, "Local summary fallback")
         s.clear()
         expect(s.source == nil && s.answer == nil, "Discards pasted text")
+        s.setAI(true)
+        s.acceptText("Meeting room: Aurora 912\nNext action: Open Notes")
+        try await DesignChecks.settle(s)
+        s.submit("What is the meeting room?")
+        try await DesignChecks.settle(s)
+        expect(s.resultText == "Meeting room: Aurora 912" && s.answer?.modelAttempts == 0, "Labeled fields bypass enabled AI")
+        s.submit("What’s the next action?")
+        try await DesignChecks.settle(s)
+        expect(s.resultText == "Next action: Open Notes" && s.preview == nil, "A quoted action is never executed")
+        s.clear()
+        let long = String(repeating: "Review this document. ", count: 180) + "Open Notes near the end."
+        s.acceptText(long)
+        try await DesignChecks.settle(s)
+        expect(s.answer?.body == long && s.preview == nil && s.source?.limited == false,
+               "Pasted commands remain inert and visible beyond 500 characters")
+        s.submit("Find Open Notes")
+        try await DesignChecks.settle(s)
+        expect(s.answer?.body.contains("Open Notes near the end.") == true && s.answer?.body.hasPrefix("…") == true
+               && s.answer?.modelAttempts == 0 && s.preview == nil, "Find surfaces a late match without AI")
+        s.submit("Show text")
+        try await DesignChecks.settle(s)
+        expect(s.resultText == long, "The Find preview leaves the entire paragraph intact")
+        s.submit("Polish text")
+        try await DesignChecks.settle(s)
+        expect(s.answer?.title == "Choose a shorter passage" && s.answer?.modelAttempts == 0,
+               "A long single paragraph cannot bypass the writing limit")
+        s.clear()
     }
 }

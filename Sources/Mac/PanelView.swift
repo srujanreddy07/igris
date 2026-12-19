@@ -199,10 +199,12 @@ struct PanelView: View {
                 } else {
                     if session.source != nil {
                         Button { session.clear() } label: {
-                            Label(session.textSource != nil ? "Text  ×" : (session.snapshot?.isSample == true ? "Sample  ×" : "Snapshot  ×"), systemImage: session.textSource != nil ? "doc.text" : "photo")
+                            let name = session.textSource != nil ? "Text" : (session.snapshot?.isSample == true ? "Sample" : "Snapshot")
+                            Label((session.source?.limited == true ? "Partial " + name.lowercased() : name) + "  ×",
+                                  systemImage: session.textSource != nil ? "doc.text" : "photo")
                         }
                         .help("Remove this source and clear the session")
-                        .accessibilityLabel("Clear snapshot")
+                        .accessibilityLabel(session.textSource != nil ? "Clear text and session" : "Clear snapshot and session")
                         .buttonStyle(PillButton(tint: tint))
                     } else {
                         Button { session.chooseWindow() } label: {

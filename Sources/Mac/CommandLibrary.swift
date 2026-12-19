@@ -81,7 +81,7 @@ struct TextWorkspace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(session.dictating ? "Review dictation" : (session.offeredText == nil ? "Work with text" : "Review selected text")).font(.title2.bold())
-            Text("Paste or type here. Igris will replace your current source and keep the text in memory for this session.")
+            Text("Use text replaces the current source for this session. Igris reads the first 400 nonempty lines.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $text).font(.body)
                 .scrollContentBackground(.hidden).autocorrectionDisabled()
@@ -91,8 +91,10 @@ struct TextWorkspace: View {
                 .overlay { RoundedRectangle(cornerRadius: 14).stroke(.secondary.opacity(0.2)) }
                 .accessibilityLabel("Source text")
             HStack {
-                let over = text.utf8.count > 64_000
-                Text(over ? "64 KB limit" : "\(text.count) characters")
+                let bytes = text.utf8.count
+                let over = bytes > Document.maximumTextBytes
+                Text("\(bytes) / \(Document.maximumTextBytes) bytes")
+                    .help("The limit is 64,000 UTF-8 bytes. A character can use more than one byte.")
                     .font(.callout).foregroundStyle(over ? .red : .secondary)
                 Spacer()
                 Button("Cancel") { session.endText() }

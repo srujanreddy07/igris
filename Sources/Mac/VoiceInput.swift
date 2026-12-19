@@ -26,7 +26,10 @@ private final class AudioPipe: @unchecked Sendable {
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
-        request.contextualStrings = dictation ? [] : SystemApp.allCases.map(\.rawValue) + ["Igris", "Arise", "Find", "Highlight", "Summarize"]
+        request.contextualStrings = dictation ? [] : SystemApp.allCases.map(\.rawValue) + [
+            "Igris", "Arise", "Find", "Highlight", "Summarize", "Next match", "Previous match",
+            "Show all matches", "Next step", "Previous step"
+        ]
     }
 
     func install(on input: AVAudioInputNode, format: AVAudioFormat) {

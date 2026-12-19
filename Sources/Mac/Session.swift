@@ -26,10 +26,25 @@ final class Session: ObservableObject {
     @Published private(set) var answer: Answer? {
         didSet {
             stepIndex = 0
+            matchIndex = nil
             if let answer, !answer.steps.isEmpty { setCompact(false) }
         }
     }
     @Published private(set) var stepIndex = 0
+    @Published private(set) var matchIndex: Int?
+    var focusedMatch: Line? {
+        guard let matchIndex, let lines = answer?.highlights, lines.indices.contains(matchIndex) else { return nil }
+        return lines[matchIndex]
+    }
+    var resultText: String? { focusedMatch?.text ?? answer?.body }
+    var spokenText: String? {
+        guard let answer else { return nil }
+        return answer.steps.indices.contains(stepIndex) ? answer.steps[stepIndex] : resultText
+    }
+    var canBrowseMatches: Bool {
+        guard let answer, answer.highlights.count > 1 else { return false }
+        return snapshot != nil || answer.searchTerm != nil
+    }
     @Published private(set) var snapshot: Snapshot?
     @Published private(set) var preview: LaunchApproval.Preview?
     @Published private(set) var work: Work?
@@ -187,7 +202,7 @@ final class Session: ObservableObject {
 
     func offerText(_ value: String) -> Bool {
         guard !busy, !writing, preview == nil, pending == nil, input.isEmpty,
-              value.utf8.count <= 64_000, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+              value.utf8.count <= Document.maximumTextBytes, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         stopSpeaking()
         offeredText = value
         beginText()
@@ -196,7 +211,7 @@ final class Session: ObservableObject {
     }
 
     func copyDraft(_ text: String) {
-        guard writing, !text.isEmpty, text.utf8.count <= 64_000 else { return }
+        guard writing, !text.isEmpty, text.utf8.count <= Document.maximumTextBytes else { return }
         message = SystemActions.copy(text) ? "Copied the draft to this Mac." : "Couldn’t copy this draft."
         armTimeout()
     }
@@ -223,11 +238,9 @@ final class Session: ObservableObject {
     }
 
     func acceptText(_ value: String) {
-        guard value.utf8.count <= 64_000 else { message = "Enter up to 64 KB."; return }
-        let lines = value.split(whereSeparator: \.isNewline).map { Line(text: String($0), box: .zero) }
-        let document = Document(lines: lines)
+        guard let document = Document(plainText: value) else { message = "Enter up to 64 KB."; return }
         guard !document.lines.isEmpty else {
-            message = "Enter some text under 64 KB."
+            message = "Enter some readable text."
             return
         }
         let command: Command
@@ -277,6 +290,27 @@ final class Session: ObservableObject {
         }
     }
 
+    func moveMatch(_ move: MatchMove) {
+        guard canBrowseMatches, !busy, !help, !writing, !library, let count = answer?.highlights.count else { return }
+        stopSpeaking()
+        armTimeout()
+        setCompact(false)
+        message = ""
+        switch move {
+        case .next: matchIndex = ((matchIndex ?? -1) + 1) % count
+        case .previous: matchIndex = ((matchIndex ?? 0) + count - 1) % count
+        case .all: matchIndex = nil
+        case .number(let number):
+            guard (1...count).contains(number) else {
+                message = "Choose a match from 1 to \(count)."
+                requestFocus()
+                return
+            }
+            matchIndex = number - 1
+        }
+        requestFocus()
+    }
+
     func changeStep(_ delta: Int) {
         guard let steps = answer?.steps, !steps.isEmpty, !busy, (-1...1).contains(delta) else { return }
         stopSpeaking()
@@ -290,6 +324,18 @@ final class Session: ObservableObject {
         if canInterrupt { cancel() }
         guard !busy else { return }
         let command = Command.parse(request ?? input)
+        if case .matches(let move) = command, canBrowseMatches {
+            input = ""
+            moveMatch(move)
+            return
+        }
+        if case .matches = command, answer?.highlights.count == 1 {
+            input = ""
+            message = "There’s only one matching line."
+            armTimeout()
+            requestFocus()
+            return
+        }
         if case .question(let text) = command, let step = Coach.stepChange(text), answer?.steps.isEmpty == false {
             input = ""
             changeStep(step)
@@ -300,6 +346,8 @@ final class Session: ObservableObject {
         input = ""
         answer = nil
         switch command {
+        case .matches:
+            answer = Answer(title: "Find a label first", body: "Try “Find Export”. When several lines match, use ⌘G or say “Next match”.")
         case .clear: clear()
         case .invalid:
             message = "Use one short line without hidden characters."
@@ -530,7 +578,8 @@ final class Session: ObservableObject {
     }
 
     func showOnMac(_ line: Line) {
-        guard !busy, let target = snapshot?.target, answer?.highlights.contains(line) == true else { return }
+        guard !busy, let target = snapshot?.target, answer?.highlights.contains(line) == true,
+              focusedMatch == nil || focusedMatch == line else { return }
         if pointOut?(target, line.box) == true {
             clear()
         } else {
@@ -539,17 +588,16 @@ final class Session: ObservableObject {
     }
 
     func copyAnswer() {
-        guard let answer else { return }
-        message = SystemActions.copy(answer.body) ? "Copied to the Mac clipboard." : "Couldn’t copy text."
+        guard let resultText else { return }
+        message = SystemActions.copy(resultText) ? "Copied to the Mac clipboard." : "Couldn’t copy text."
         armTimeout()
     }
 
     func toggleSpeech() {
         if speaking { stopSpeaking(); message = ""; return }
-        guard let answer, !busy else { return }
+        guard let passage = spokenText, !busy else { return }
         let synth = AVSpeechSynthesizer()
         speaker = synth
-        let passage = answer.steps.indices.contains(stepIndex) ? answer.steps[stepIndex] : answer.body
         let utterance = AVSpeechUtterance(string: String(passage.prefix(1600)))
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
         synth.speak(utterance)

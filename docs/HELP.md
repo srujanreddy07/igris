@@ -24,7 +24,19 @@ Select plain text in a supporting app and choose **Services → Inspect with Igr
 
 ## The text looks incomplete
 
-Igris limits pasted text to 64 KB and handles at most 400 lines of 500 characters each. Smaller sections work best. Writing tools need a complete source of at most 2,400 UTF-8 bytes. Generative output has a 220-token ceiling and may stop mid-sentence. Try a shorter passage. Use **Show text** to compare recognized content with the original.
+Igris accepts up to 64,000 UTF-8 bytes from Text or Services. The counter shows bytes because characters can take more than one byte. Igris keeps the first 400 nonempty lines, trims their edges and replaces hidden controls with spaces. A long paragraph counts as one line. Window recognition has separate limits of 400 observations and 500 characters per observation. **Partial text** or **Partial snapshot** means some content was omitted. Writing tools need a complete source of at most 2,400 UTF-8 bytes. Generative output has a 220-token ceiling and may stop mid-sentence. Try a shorter passage. Use **Show text** to compare recognized content with the original.
+
+## How do I move through matches?
+
+Try **Find boarding** in the sample. The overview shows two results. Press **⌘G** for the first matching line, then press it again to reach the next one. **⇧⌘G** goes back. You can use the arrow buttons or say **Next match**, **Previous match**, **Match 2** or **Show all matches**. The arrows wrap around. Navigation makes no model requests.
+
+A match is a line. **Find** works with pasted text and window snapshots. A long pasted line shows an excerpt around the first hit. Choose **Show text** for the full imported source. When a match is selected, **Copy line** and **Read aloud** use the displayed match. Choose **All** to go back. The overview draws up to 80 outlines. Type **Match 81** or use the arrows to reach later matches. With a real window, **Point & clear** uses the selected line.
+
+<p align="center"><img src="matches.png" width="630" alt="The second of two boarding matches selected with the boarding time highlighted"></p>
+
+## Can I look up a detail without using AI?
+
+Paste two lines such as `Meeting room: Aurora 912` and `Host = Mina`. Choose **Use text**, then ask **What is the meeting room?** or **Who is the host?** Igris can quote a short, unique labeled field directly. If labels conflict, the source was shortened, or a value is unclear, try **Find** to inspect the lines yourself. Auto mode can use the on-device model for unanswered questions.
 
 ## Why is Point & clear missing?
 

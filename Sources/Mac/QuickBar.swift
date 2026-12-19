@@ -53,7 +53,7 @@ struct QuickBar: View {
                     if session.hasData { Button("Clear") { session.clear() } }
                     Spacer()
                     if let answer = session.answer {
-                        Button("Copy") { session.copyAnswer() }
+                        Button(session.focusedMatch == nil ? "Copy" : "Copy line") { session.copyAnswer() }
                         Text(answer.usage)
                     } else {
                         Text("⌘D  Voice    ·    ⌘K  Commands")
@@ -63,7 +63,7 @@ struct QuickBar: View {
             .buttonStyle(.plain).font(.system(size: 12, weight: .medium))
             .foregroundStyle(Color.lilac)
             .padding(.horizontal, 6)
-            if let body = session.answer?.body ?? (session.draft.isEmpty ? nil : session.draft) {
+            if let body = session.resultText ?? (session.draft.isEmpty ? nil : session.draft) {
                 Divider()
                 ScrollView {
                     Text(verbatim: body).textSelection(.enabled).font(.body).lineSpacing(3)

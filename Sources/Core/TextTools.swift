@@ -46,7 +46,7 @@ enum TextTool: String, CaseIterable, Sendable {
 
     private var pattern: String? {
         switch self {
-        case .emails: #"[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,63}\b"#
+        case .emails: #"(?<![a-z0-9._%+\-])[a-z0-9._%+\-]{1,64}@[a-z0-9.\-]{1,253}\.[a-z]{2,63}\b"#
         case .links: #"\b(?:https?://|www\.)[^\s<>\x22]+\b"#
         case .times: #"\b(?:[0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2}|[0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{2,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+[0-9]{1,2}(?:,\s*[0-9]{4})?|[0-9]{1,2}:[0-9]{2}(?:\s*[ap]m)?|[0-9]{1,2}\s*[ap]m)\b"#
         case .amounts: #"(?:[$£€₹¥]|USD|GBP|EUR|INR)\s*[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?"#
@@ -56,7 +56,7 @@ enum TextTool: String, CaseIterable, Sendable {
     }
 
     static func mask(_ text: String) -> String {
-        let phone = #"(?<!\w)\+?\d[\d .()\-]{6,}\d(?!\w)"#
+        let phone = #"(?<!\w)\+?\d[\d .()\-]{6,32}\d(?!\w)"#
         return text
             .replacingOccurrences(of: emails.pattern!, with: "[email]", options: [.regularExpression, .caseInsensitive])
             .replacingOccurrences(of: phone, with: "[number]", options: .regularExpression)
@@ -72,12 +72,22 @@ enum TextTool: String, CaseIterable, Sendable {
             var selected: [Line] = []
             for line in lines {
                 let source = line.text
-                let matches = regex.matches(in: source, range: NSRange(source.startIndex..., in: source))
+                let range = NSRange(source.startIndex..., in: source)
+                if self == .actions {
+                    // An action is a whole line, even if a long paragraph
+                    // contains thousands of matching words.
+                    if regex.firstMatch(in: source, range: range) != nil {
+                        selected.append(line)
+                        if seen.insert(source).inserted { values.append(source) }
+                    }
+                    continue
+                }
+                let matches = regex.matches(in: source, range: range)
                 guard !matches.isEmpty else { continue }
                 selected.append(line)
                 for match in matches {
                     guard let range = Range(match.range, in: source) else { continue }
-                    let text = self == .actions ? source : String(source[range])
+                    let text = String(source[range])
                     if seen.insert(text).inserted { values.append(text) }
                 }
             }
@@ -90,8 +100,10 @@ enum TextTool: String, CaseIterable, Sendable {
             let words = body.split(whereSeparator: \.isWhitespace).count
             let characters = body.count
             let reading = max(1, Int(ceil(Double(words) / 220)))
-            return Answer(title: "Text statistics", body: "\(words) words\n\(characters) characters\n\(lines.count) lines",
-                          note: "About \(reading) min at 220 words per minute. \(document.limited ? note : "")")
+            func count(_ n: Int, _ unit: String) -> String { "\(n) \(unit)" + (n == 1 ? "" : "s") }
+            let stats = [count(words, "word"), count(characters, "character"), count(lines.count, "line")]
+            return Answer(title: "Text statistics", body: stats.joined(separator: "\n"),
+                          note: "About \(reading) min at 220 words per minute." + (document.limited ? " " + note : ""))
         case .clean, .sort:
             var seen: Set<String> = []
             var items = lines.map { $0.text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
@@ -109,10 +121,35 @@ enum TextTool: String, CaseIterable, Sendable {
         }
     }
 
+    /// Match an explicit label and separator. Only quote a complete, unique
+    /// field and keep its original box for window navigation.
+    private static func labeledLine(_ question: String, in document: Document) -> Line? {
+        let prefixes = ["what is ", "what's ", "who is ", "who's ", "when is ", "when's "]
+        guard let prefix = prefixes.first(where: { question.hasPrefix($0) }) else { return nil }
+        var label = question.dropFirst(prefix.count)
+        if label.hasPrefix("the ") { label = label.dropFirst(4) }
+        else if label.hasPrefix("my ") { label = label.dropFirst(3) }
+        guard (2...60).contains(label.count), label.split(separator: " ").count <= 6,
+              label.first?.isLetter == true, label.allSatisfy({ $0.isLetter || $0.isNumber || " -_".contains($0) })
+        else { return nil }
+        var result: Line?
+        for line in document.lines {
+            guard let split = line.text.firstIndex(where: { $0 == ":" || $0 == "=" }),
+                  line.text[..<split].trimmingCharacters(in: .whitespaces).lowercased() == label else { continue }
+            let value = line.text[line.text.index(after: split)...].trimmingCharacters(in: .whitespaces)
+            guard result == nil, !value.isEmpty, value.first != "=", line.text.utf8.count <= 500,
+                  PromptText.scrub(line.text) == line.text else { return nil }
+            result = line
+        }
+        return result
+    }
+
     /// Only resolve narrow, unambiguous lookups. Return verbatim source text,
     /// never a guessed value or an action based on the document.
     static func lookup(_ question: String, in document: Document) -> Answer? {
-        let text = question.lowercased().trimmingCharacters(in: .punctuationCharacters)
+        guard !document.limited else { return nil }
+        let text = question.lowercased().replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: .punctuationCharacters)
         let keys: [String: [String]] = [
             "gate": ["what gate", "what is the gate", "what gate is listed", "which gate", "what's the gate", "what is my gate"],
             "seat": ["what seat", "what is my seat", "what's my seat", "what is the seat", "which seat"],
@@ -122,10 +159,19 @@ enum TextTool: String, CaseIterable, Sendable {
             "flight": ["what flight", "what is the flight number", "what is my flight number"],
             "order": ["what is the order number", "what's the order number"]
         ]
-        guard let key = keys.first(where: { $0.value.contains(text) })?.key else { return nil }
+        let note = "Direct match. Check the source for accuracy."
+        guard let key = keys.first(where: { $0.value.contains(text) })?.key else {
+            guard let field = labeledLine(text, in: document) else { return nil }
+            return Answer(title: "Found in the text", body: field.text, note: note, highlights: [field])
+        }
         let matches = document.lines.filter { line in
             let parts = line.text.lowercased().split(whereSeparator: { !$0.isNumber && !$0.isLetter })
             guard parts.count > 1, parts[0] == key else { return false }
+            if key == "order" || key == "flight" {
+                // A date or status alone does not identify the trip or order.
+                if ["date", "time", "status", "total", "confirmed", "details"].contains(parts[1]) { return false }
+                return parts.dropFirst().contains { $0.contains(where: \.isNumber) }
+            }
             if key == "boarding" {
                 // A heading such as "BOARDING PASS" is not a time.
                 return line.text.range(of: #"\b(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[ap]m)?\b|\b(?:0?[1-9]|1[0-2])\s*[ap]m\b|\b(?:noon|midnight)\b"#,
@@ -133,7 +179,8 @@ enum TextTool: String, CaseIterable, Sendable {
             }
             return true
         }
-        guard matches.count == 1, let line = matches.first else { return nil }
-        return Answer(title: "Found in the text", body: line.text, note: "Direct match. Check the source for accuracy.", highlights: [line])
+        guard matches.count == 1, let line = matches.first, line.text.utf8.count <= 500,
+              PromptText.scrub(line.text) == line.text else { return nil }
+        return Answer(title: "Found in the text", body: line.text, note: note, highlights: [line])
     }
 }

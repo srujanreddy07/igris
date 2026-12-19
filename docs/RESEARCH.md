@@ -24,19 +24,24 @@ Only the documented Freefall portions were adapted. The other projects informed 
 - [Apple’s model context guidance](https://developer.apple.com/documentation/foundationmodels/managing-the-context-window) informs the context budget. Generated answers receive at most 1,500 source bytes for questions or 2,400 for summaries and writing. Instructions and a question are separate. Output is capped at 220 tokens. The model has no tools. A fresh session is used per uncached question.
 - [Apple’s Gatekeeper guidance](https://support.apple.com/en-us/102445) distinguishes an unknown developer warning from malware or tampering alerts. Without the original warning text we cannot diagnose which alert appeared. No installer disables these protections.
 
-## Measurements
+## Measurements for Igris 1.1.0
 
 Test host was an Apple M2 Mac with 8 GB RAM, macOS 26.5.1, Swift 6.3.3 and the macOS 26.5 SDK. Run `make benchmark` for an optimized local rerun. The benchmark uses entirely synthetic data, performs a warm-up for each group and checks every result. Timings below are a single run and will vary with hardware, thermal conditions and system load.
 
 | Workload | Timed samples | Median | 95th percentile |
 | --- | ---: | ---: | ---: |
-| Parse and answer one of eight rotating built-ins | 1,000 | 0.051 ms | 0.075 ms |
-| Search 351 report lines | 250 | 0.976 ms | 1.022 ms |
-| Recognize a 1,200 × 720 boarding pass with Vision | 12 | 107.888 ms | 114.898 ms |
+| Parse and answer one of eight rotating built-ins | 1,000 | 0.055 ms | 0.085 ms |
+| Search 351 report lines | 250 | 0.996 ms | 1.096 ms |
+| Parse and quote a labeled field | 250 | 0.051 ms | 0.053 ms |
+| Import a long paragraph, find a room and extract an email | 50 | 12.171 ms | 12.884 ms |
+| Select question excerpts from the long paragraph | 50 | 10.130 ms | 10.834 ms |
+| Recognize a 1,200 × 720 boarding pass with Vision | 12 | 124.858 ms | 159.790 ms |
 
-First OCR in the benchmark process took 509.011 ms. Timings exclude window selection, microphone input, rendering and user interaction. The 12-sample OCR p95 is the slowest observed timed sample. The parser workload includes arithmetic, conversion, text search, ticket details, shortcut lookup, key lines and a step-by-step guide. It made zero model calls. It does not measure cloud, generated-answer or end-to-end voice latency.
+First OCR in the benchmark process took 576.793 ms. Timings exclude window selection, microphone input, rendering and user interaction. The 12-sample OCR p95 is the slowest timed sample. The 1,000 rotating requests cover arithmetic, conversion, text search, ticket details, shortcut lookup, key lines and a step-by-step guide. All 1,000 requests and the 250 labeled field lookups finished with zero model calls.
 
-The synthetic report contained 28,992 UTF-8 bytes. Igris selected 1,437 bytes for a question, retaining the requested detail from the last line, and 2,372 bytes for a summary. These are byte counts. Actual tokens depend on the model and text.
+The synthetic report contained 28,992 UTF-8 bytes. Igris selected 1,436 bytes for a question, retaining the detail from the last line, and 2,371 bytes for a summary. The single-paragraph fixture contained 62,554 bytes. The question excerpt used 304 bytes and retained the room number near the end. Actual tokens depend on the model and text.
+
+For long sources, Igris masks common credential assignments before splitting the text. The highest-ranked excerpt can include its immediate neighbors from the same paragraph. This keeps a label and value together when the split falls between them. The tests cover this boundary, multibyte text, a value on the next line, and questions with the on-device model enabled and disabled.
 
 A test caught a false ambiguity between the heading “BOARDING PASS” and the boarding time. Before the fix, that question used 161 on-device transcript tokens in one run. Requiring a time on the matching line answered it directly with zero new model tokens. If two plausible times remain, the deterministic path abstains. The model-enabled test also verified one request for a new question, no new request on an identical repeat, and invalidation when the source changed.
 

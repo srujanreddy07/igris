@@ -14,7 +14,7 @@ final class SelectionService: NSObject {
     @objc(inspectWithIgris:userData:error:)
     func inspect(_ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
         guard board.name != .general, let data = board.data(forType: .string),
-              data.count <= 64_000, let text = String(data: data, encoding: .utf8),
+              data.count <= Document.maximumTextBytes, let text = String(data: data, encoding: .utf8),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             error?.pointee = "Igris needs a selection of up to 64 KB of plain text."
             return
