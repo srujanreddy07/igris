@@ -1,0 +1,9 @@
+Igris is an independent desktop assistant. It is not affiliated with OpenAI or Apple.
+
+Portions of Sources/Core/Geometry.swift are adapted from Freefall's
+app/Sources/FreefallCore/CommandBox.swift and Mapping.swift at
+https://github.com/walidboulanouar/freefall/tree/2a563a4d4ed8cb9bc462d7e97de3753e4363d534
+Copyright (c) 2026 Freefall contributors. MIT license included in LICENSE.
+
+The remaining Igris code and original artwork are provided under the same MIT terms.
+Copyright (c) 2026 Igris contributors.

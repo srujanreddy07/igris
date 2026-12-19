@@ -1,0 +1,257 @@
+import SwiftUI
+
+struct ApprovalCard: View {
+    @ObservedObject var session: Session
+    let preview: LaunchApproval.Preview
+
+    var body: some View {
+        VStack(spacing: 15) {
+            Image(systemName: "macwindow.badge.plus").font(.system(size: 27, weight: .medium))
+                .foregroundStyle(.tint)
+            Text("Open \(preview.app.rawValue)?").font(.title2.bold())
+            Text("Igris will verify the Apple signature and open this application.")
+                .multilineTextAlignment(.center)
+            Text(verbatim: preview.app.path).font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(.secondary).lineLimit(2)
+            HStack(spacing: 12) {
+                Button("Cancel") { session.cancel() }
+                Button("Open \(preview.app.rawValue)") { session.approve(preview) }
+                    .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.large)
+            Text("One launch only. Approval expires in 30 seconds.").font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+    }
+}
+
+struct LessonReader: View {
+    @ObservedObject var session: Session
+    let steps: [String]
+
+    var body: some View {
+        if steps.indices.contains(session.stepIndex) {
+            VStack(alignment: .leading, spacing: 13) {
+                HStack(spacing: 10) {
+                    Text("Step \(session.stepIndex + 1) of \(steps.count)")
+                        .font(.callout.bold()).foregroundStyle(.tint)
+                    ProgressView(value: Double(session.stepIndex + 1), total: Double(steps.count))
+                        .frame(maxWidth: 155)
+                }
+                Text(verbatim: steps[session.stepIndex])
+                    .font(.system(size: 17, weight: .medium))
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Button("Previous") { session.changeStep(-1) }.disabled(session.stepIndex == 0)
+                    if session.stepIndex + 1 < steps.count {
+                        Button("Next step") { session.changeStep(1) }.buttonStyle(.borderedProminent)
+                    } else {
+                        Button("Done") { session.clear() }.buttonStyle(.borderedProminent)
+                    }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct ResultView: View {
+    @ObservedObject var session: Session
+    let answer: Answer
+    @State private var expanded = false
+    private var usageDetail: String {
+        let elapsed = answer.elapsedMS.map { " · \($0) ms" } ?? ""
+        return "\(answer.contextBytes) source bytes · \(answer.modelAttempts) model calls\(elapsed). No cloud requests."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(verbatim: answer.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                Spacer()
+                Text(answer.usage).font(.caption).foregroundStyle(.secondary)
+                    .help(usageDetail)
+                if session.snapshot != nil {
+                    Button { expanded.toggle() } label: {
+                        Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    }
+                    .help(expanded ? "Show answer" : "Enlarge image")
+                    .accessibilityLabel(expanded ? "Show answer" : "Enlarge image")
+                    .buttonStyle(.borderless)
+                    .padding(.leading, 5)
+                }
+            }
+            HStack(alignment: .top, spacing: 18) {
+                if let snapshot = session.snapshot {
+                    SnapshotView(snapshot: snapshot, highlights: answer.highlights, expanded: expanded)
+                        .frame(maxWidth: expanded ? .infinity : 325)
+                        .onTapGesture { expanded.toggle() }
+                }
+                if !expanded || session.snapshot == nil {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if session.snapshot?.target != nil, let first = answer.highlights.first {
+                                if answer.highlights.count == 1 {
+                                    Button { session.showOnMac(first) } label: {
+                                        Label("Point & clear", systemImage: "scope")
+                                    }
+                                    .help("Clear this session and outline the match on your Mac for 2.5 seconds. No clicks.")
+                                } else {
+                                    Menu("Point & clear…") {
+                                        ForEach(Array(answer.highlights.prefix(12).enumerated()), id: \.offset) { index, line in
+                                            Button("\(index + 1)   \(line.text.prefix(45))") { session.showOnMac(line) }
+                                        }
+                                    }.fixedSize()
+                                    .help("Choose one of the first 12 matches to outline it briefly and clear this session.")
+                                }
+                            }
+                            if !answer.steps.isEmpty {
+                                LessonReader(session: session, steps: answer.steps)
+                            } else {
+                                Text(verbatim: answer.body)
+                                    .textSelection(.enabled)
+                                    .font(.system(size: 15))
+                                    .lineSpacing(4)
+                                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                                    .padding(.trailing, 6)
+                            }
+                            if session.snapshot?.isSample == true && !answer.highlights.isEmpty && answer.title.contains("matching") {
+                                Divider()
+                                Text("Try a follow-up").font(.subheadline).foregroundStyle(.secondary)
+                                Button { session.submit("What time is boarding?") } label: {
+                                    Label("What time is boarding?", systemImage: "arrow.turn.down.right")
+                                }
+                                .buttonStyle(.link)
+                            }
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .id(answer.body)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+            if !answer.note.isEmpty {
+                Text(verbatim: answer.note).font(.system(size: 12)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 10) {
+                if session.needsWindow {
+                    Button("Choose window") { session.chooseWindow() }.buttonStyle(.borderedProminent)
+                    Button("Paste text") { session.beginText() }
+                    Button("Try demo") { session.chooseWindow(sample: true) }
+                } else {
+                    if session.source != nil {
+                        Button("Show text") { session.submit("Show text") }
+                        Button("Summarize") { session.submit("Summarize") }
+                        Menu("More") {
+                            Menu("Write") {
+                                ForEach(WritingTool.allCases, id: \.rawValue) { tool in
+                                    Button(tool.rawValue) { session.submit(tool.rawValue) }
+                                }
+                            }
+                            Divider()
+                            ForEach(TextTool.allCases, id: \.rawValue) { tool in
+                                Button(tool.rawValue) { session.submit(tool.rawValue) }
+                            }
+                        }.fixedSize()
+                    }
+                    Spacer()
+                    Button { session.toggleSpeech() } label: { Label(session.speaking ? "Stop" : "Read aloud", systemImage: session.speaking ? "stop.fill" : "speaker.wave.2") }
+                        .help("Read aloud or stop. Reads up to 1,600 characters.")
+                    Button { session.copyAnswer() } label: { Label("Copy", systemImage: "square.on.square") }
+                        .help("Copy as plain text to this Mac’s clipboard")
+                }
+            }
+            .controlSize(.regular)
+        }
+        .padding(.vertical, 20)
+        .onChange(of: answer) { _, _ in expanded = false }
+    }
+}
+
+private struct SnapshotView: View {
+    let snapshot: Snapshot
+    let highlights: [Line]
+    let expanded: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let image = snapshot.image
+            let size = CGSize(width: image.width, height: image.height)
+            ZStack(alignment: .topLeading) {
+                Image(decorative: image, scale: 1)
+                    .resizable().aspectRatio(contentMode: .fit)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                ForEach(Array(highlights.prefix(80).enumerated()), id: \.offset) { _, line in
+                    let box = Geometry.overlay(line.box, image: size, view: proxy.size).insetBy(dx: -3, dy: -3)
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color.yellow.opacity(0.35))
+                        .overlay { RoundedRectangle(cornerRadius: 4).stroke(Color.orange, lineWidth: 2) }
+                        .frame(width: box.width, height: box.height)
+                        .position(x: box.midX, y: box.midY)
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .background(Color.primary.opacity(0.05))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Snapshot with \(min(80, highlights.count)) highlighted lines")
+        .help(expanded ? "Click to show answer" : "Click to enlarge")
+    }
+}
+
+struct GuideView: View {
+    @ObservedObject var session: Session
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Using Igris").font(.system(size: 22, weight: .bold))
+                Toggle("Follow Mac appearance", isOn: $session.followSystem)
+                Toggle("Use on-device AI for requests that need it", isOn: Binding(get: { session.aiEnabled }, set: { session.setAI($0) }))
+                Toggle("Hold ⌥⇧V to talk from any app until quit", isOn: Binding(get: { session.holdEnabled }, set: { session.setHoldEnabled($0) }))
+                    .help("Set up the microphone first. Release the shortcut to finish.")
+                section("square.grid.2x2", "Tools and quick bar",
+                        "Use ⌘K to search and pin tools. Press ⇧⌘B to switch between the full window and a compact bar. Say “Arise” to greet Igris.")
+                section("list.number", "Guided tasks",
+                        "Ask “Show me how to save as PDF”. Use Next step and Previous, or say them aloud with the mic. Read aloud plays the current step.")
+                section("mic", "Voice or keyboard",
+                        "Type and press Return, or tap the mic (⌘D). To stop, tap again. English speech runs on this Mac for up to 20 seconds. Press ⇧⌘D to dictate a draft without running commands. The first permission prompt never starts a recording. Esc cancels.")
+                section("macwindow", "One window at a time",
+                        "Choose a window to take one snapshot. Try “Find Export”, “Show text” or “Summarize”. Click the image to enlarge it. On macOS 15.2 or later, use Point & clear within 30 seconds to outline a visible match on your Mac. You make the click. Scrolling can change the result.")
+                section("text.cursor", "Send a selection",
+                        "In apps that support macOS Services, select text and choose Services → Inspect with Igris. Review the selection, then choose Use text.")
+                section("lock", "What stays on this Mac",
+                        "No account or cloud connection. Only pinned tool IDs, theme and AI preference are saved. Avoid capturing sensitive material. Igris clears this session when you hide or close the window, press ⌘N, or leave it idle for 3 minutes. Copied text stays on your clipboard.")
+                section("sparkles", "On-device answers", LocalModel.available ?
+                        "Apple Intelligence is available on this Mac. Ask a question about the selected window or start a new session for a general question. Verify important details." :
+                        "Apple Intelligence is unavailable. Search, text recognition and selected excerpts still work. Generated answers need Apple Intelligence on macOS 26 or later.")
+                section("checkmark.shield", "Opening an app",
+                        "Say “Open” followed by an app name. Check the preview, then choose Open. The approval is single-use and expires in 30 seconds.")
+                LazyVGrid(columns: [.init(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                    ForEach(SystemApp.allCases, id: \.rawValue) { app in
+                        Button(app.rawValue) { session.submit("Open " + app.rawValue) }
+                            .help("Preview opening \(app.rawValue)")
+                    }
+                }
+                Divider()
+                Text("Igris 1.0 · Independent voice and window assistant\nIncludes code from Freefall under the MIT license. See LICENSE and NOTICE in the app resources.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 22).padding(.horizontal, 6)
+        }
+    }
+
+    private func section(_ icon: String, _ title: String, _ body: String) -> some View {
+        HStack(alignment: .top, spacing: 13) {
+            Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundStyle(.tint).frame(width: 22)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.headline)
+                Text(body).foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
