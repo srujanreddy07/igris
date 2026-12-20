@@ -3,6 +3,9 @@ import Foundation
 extension Checks {
     mutating func quickTools() {
         let examples = [
+            ("What’s six times seven?", "42"), ("fifteen percent of two hundred forty", "36"),
+            ("twelve miles to km", "12 mi = 19.312128 km"), ("twenty-one plus thirty two", "53"),
+            ("six hundred and fifteen divided by five", "123"),
             ("2 + 3 * 4", "14"), ("(2 + 3) * 4", "20"), ("8 divided by 2", "4"),
             ("What is 15 percent of 240?", "36"), ("18% of 124", "22.32"), ("1/3", "0.33333333"),
             ("-3 + 2", "-1"), ("0.1 + 0.2", "0.3"), ("-2 * (5 + 1)", "-12"),

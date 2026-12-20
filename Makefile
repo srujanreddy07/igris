@@ -1,10 +1,13 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := app
-.PHONY: app test check render benchmark universal install start update release source audit ci
+.PHONY: app test check render benchmark universal install start update release source audit ci control
 
 ci: check universal
 	.build/checks --render
 	bash Tools/roundtrip.sh
+
+control: audit app
+	bash Tools/control.sh
 
 app:
 	bash Tools/build.sh app

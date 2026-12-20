@@ -10,7 +10,7 @@ extension Checks {
         let s = Session()
         let catalog = Catalog.tools
         expect(catalog.count == Set(catalog.map(\.id)).count, "Menu IDs are unique")
-        expect(Catalog.matches("calculator").first?.id == SystemApp.calculator.identifier, "Search by name")
+        expect(Catalog.matches("calculator").first?.id == SupportedApp.calculator.identifier, "Search by name")
         expect(Catalog.matches("hYdErAbAd").first?.id == "time", "Search descriptions")
         expect(Catalog.matches("no-such-tool").isEmpty, "No false-positive tools")
         expect(s.pinned == Catalog.defaults, "Default home")
@@ -42,7 +42,7 @@ extension Checks {
         expect(s.input == "open Notes" && s.preview == nil, "Interrupted speech stays a draft")
         s.clear()
         s.finishVoice("Igris open Notes", complete: true, asDraft: false)
-        expect(s.preview?.app == .notes, "Confirmed final transcript still needs review")
+        expect(s.preview?.plan.singleApp == .notes, "Confirmed final transcript still needs review")
         s.clear()
         for topic in Coach.Topic.allCases {
             s.submit("Show me how to " + topic.rawValue)

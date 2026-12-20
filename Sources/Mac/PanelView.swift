@@ -19,7 +19,9 @@ struct PanelView: View {
 
     var body: some View {
         Group {
-            if session.compact {
+            if let live = session.live {
+                LiveBar(live: live, shortcut: session.shortcut)
+            } else if session.compact {
                 QuickBar(session: session)
             } else {
                 fullPanel
@@ -30,6 +32,8 @@ struct PanelView: View {
         .onChange(of: session.followSystem) { _, _ in session.layoutChanged?() }
         .background {
             HStack {
+                Button("Live voice") { session.prepareLive() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                    .disabled(secondaryPage || session.busy || session.preview != nil)
                 Button("Clear") { session.clear() }.keyboardShortcut("n", modifiers: .command)
                 Button("Quick bar") { session.setCompact(!session.compact) }
                     .keyboardShortcut("b", modifiers: [.command, .shift]).disabled(secondaryPage || session.preview != nil)
@@ -41,7 +45,8 @@ struct PanelView: View {
             }.frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
         .onExitCommand {
-            if session.busy || session.preview != nil { session.cancel() }
+            if let live = session.live { live.stop() }
+            else if session.busy || session.preview != nil { session.cancel() }
             else if session.help { session.toggleHelp() }
             else if session.library { session.showLibrary() }
             else if session.writing { session.endText() }
@@ -130,6 +135,13 @@ struct PanelView: View {
             }
             HStack(spacing: 9) {
                 Spacer()
+                if !secondaryPage {
+                    Button { session.prepareLive() } label: {
+                        Label("Live", systemImage: "waveform").fixedSize()
+                    }
+                    .disabled(session.busy || session.preview != nil)
+                    .help("Talk hands-free across apps (⇧⌘L)")
+                }
                 Button {
                     if session.writing { session.endText() }
                     else if session.library { session.showLibrary() }

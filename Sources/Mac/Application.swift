@@ -114,6 +114,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         session.layoutChanged = { [weak self] in self?.applyLayout() }
         session.configureTalk = { [weak self] enabled in self?.configureTalk(enabled) == true }
+        session.liveVisible = { [weak self] in
+            guard let panel = self?.panel, panel.isVisible, !panel.isMiniaturized,
+                  panel.occlusionState.contains(.visible), !NSApp.isHidden else { return false }
+            return NSScreen.screens.contains { $0.visibleFrame.contains(CGPoint(x: panel.frame.midX, y: panel.frame.midY)) }
+        }
+        session.hideLive = { [weak self] in self?.panel?.orderOut(nil) }
         session.microphoneChanged = { [weak self] active in self?.displayMicrophone(active) }
         applyLayout()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -143,7 +149,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                      NSWorkspace.screensDidSleepNotification] {
             center.addObserver(self, selector: #selector(hideAndClear), name: name, object: nil)
         }
+        #if !IGRIS_CONTROL
         NSApp.servicesProvider = selectionService
+        #endif
         show()
     }
 
@@ -203,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func talkChanged(_ down: Bool) {
         holdStart?.cancel()
         if !down { session.endHold(); return }
-        guard !session.writing, !session.library, !session.help, session.preview == nil else { return }
+        guard session.live == nil, !session.writing, !session.library, !session.help, session.preview == nil else { return }
         if !panel.isVisible { session.setCompact(true) }
         show()
         holdStart = Task { [weak self] in
@@ -232,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.minSize = NSSize(width: 100, height: 60)
         panel.maxSize = NSSize(width: 1100, height: 960)
         if isBar {
-            let height: CGFloat = code == 2 ? 217 : 98
+            let height: CGFloat = code == 3 ? LiveBar.height : (code == 2 ? 217 : 98)
             let width = min(594, visible.width)
             let x = previousLayout == 0 ? visible.midX - width/2 : panel.frame.minX
             let top = previousLayout == 0 ? visible.maxY - 12 : panel.frame.maxY
@@ -253,7 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func togglePanel(quick: Bool = false) {
-        if panel.isKeyWindow && panel.isVisible { hideAndClear() }
+        if session.live != nil || (panel.isKeyWindow && panel.isVisible) { hideAndClear() }
         else {
             session.setCompact(quick)
             show()
@@ -287,6 +295,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         show()
         return true
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let live = session.live, !live.inSetup else { return }
+        live.check()
     }
 
     func windowWillClose(_ notification: Notification) { session.clear() }

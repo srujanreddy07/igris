@@ -8,18 +8,24 @@ struct ApprovalCard: View {
         VStack(spacing: 15) {
             Image(systemName: "macwindow.badge.plus").font(.system(size: 27, weight: .medium))
                 .foregroundStyle(.tint)
-            Text("Open \(preview.app.rawValue)?").font(.title2.bold())
-            Text("Igris will verify the Apple signature and open this application.")
+            Text("Open \(preview.plan.title)?").font(.title2.bold()).multilineTextAlignment(.center)
+            Text(preview.plan.web == nil ? "Igris will check each app’s location and signature." :
+                    "Your browser will contact this site. Searches can appear in its history.")
                 .multilineTextAlignment(.center)
-            Text(verbatim: preview.app.path).font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(.secondary).lineLimit(2)
+            ScrollView {
+                Text(verbatim: preview.plan.details)
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .frame(maxWidth: .infinity)
+            }.frame(height: preview.plan.search == nil ? 55 : 100)
             HStack(spacing: 12) {
                 Button("Cancel") { session.cancel() }
-                Button("Open \(preview.app.rawValue)") { session.approve(preview) }
+                Button(preview.plan.search == nil ? "Open" : "Search") { session.approve(preview) }
                     .buttonStyle(.borderedProminent)
             }
             .controlSize(.large)
-            Text("One launch only. Approval expires in 30 seconds.").font(.caption).foregroundStyle(.secondary)
+            Text("One request only. Approval expires in 30 seconds.").font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
@@ -281,6 +287,10 @@ struct GuideView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Using Igris").font(.system(size: 22, weight: .bold))
+                #if IGRIS_CONTROL
+                section("hand.raised", "Igris Control · Outside App Sandbox",
+                        "Enable controls explicitly in Live. In Chrome or Safari, try “New tab”, “Next tab” or “Click Back”. In TextEdit with an insertion point, try “Type hello”. Check the preview and confirm. Revoke Accessibility in System Settings at any time.")
+                #endif
                 Toggle("Follow Mac appearance", isOn: $session.followSystem)
                 Toggle("Use on-device AI for requests that need it", isOn: Binding(get: { session.aiEnabled }, set: { session.setAI($0) }))
                 Toggle("Hold ⌥⇧V to talk from any app until quit", isOn: Binding(get: { session.holdEnabled }, set: { session.setHoldEnabled($0) }))
@@ -289,27 +299,37 @@ struct GuideView: View {
                         "Use ⌘K to search and pin tools. Press ⇧⌘B to switch between the full window and a compact bar. Say “Arise” to greet Igris.")
                 section("list.number", "Guided tasks",
                         "Ask “Show me how to save as PDF”. Use Next step and Previous, or say them aloud with the mic. Read aloud plays the current step.")
+                section("waveform", "Live voice",
+                        "Press ⇧⌘L, then Start listening. For 3 minutes, complete commands can open apps and websites while you work. Review web searches and say “Confirm search” within 15 seconds. Say “Stop listening” when the mic is on, or use Stop at any time. Hide Igris to clear the session.")
                 section("mic", "Voice or keyboard",
                         "Type and press Return, or tap the mic (⌘D). To stop, tap again. English speech runs on this Mac for up to 20 seconds. Press ⇧⌘D to dictate a draft without running commands. The first permission prompt never starts a recording. Esc cancels.")
                 section("macwindow", "One window at a time",
                         "Choose a window to take one snapshot. Try “Find Export”, “Show text” or “Summarize”. Click the image to enlarge it. Use ⌘G or say “Next match”, “Previous match”, “Match 3” or “Show all matches”. On macOS 15.2 or later, use Point & clear within 30 seconds to outline a visible match on your Mac. You make the click. Scrolling can change the result.")
+                #if !IGRIS_CONTROL
                 section("text.cursor", "Send a selection",
                         "In apps that support macOS Services, select text and choose Services → Inspect with Igris. Review the selection, then choose Use text.")
+                #endif
                 section("lock", "What stays on this Mac",
-                        "No account or cloud connection. Only pinned tool IDs, theme and AI preference are saved. Avoid capturing sensitive material. Igris clears this session when you hide or close the window, press ⌘N, or leave it idle for 3 minutes. Copied text stays on your clipboard.")
+                        "Igris uses on-device speech and AI. Visiting a site or searching opens a browser, which can save history. Igris saves only pinned tool IDs, theme and AI preference. Avoid capturing sensitive material. Igris clears this session when you hide or close the window, press ⌘N, or leave it idle for 3 minutes. Copied text stays on your clipboard.")
                 section("sparkles", "On-device answers", LocalModel.available ?
                         "Apple Intelligence is available on this Mac. Ask a question about the selected window or start a new session for a general question. Verify important details." :
                         "Apple Intelligence is unavailable. Search, text recognition and selected excerpts still work. Generated answers need Apple Intelligence on macOS 26 or later.")
-                section("checkmark.shield", "Opening an app",
-                        "Say “Open” followed by an app name. Check the preview, then choose Open. The approval is single-use and expires in 30 seconds.")
+                section("checkmark.shield", "Opening apps and websites",
+                        "Try “Open Notes and Calendar”, “Open YouTube in Chrome” or “Search for pizza”. Review the request within 30 seconds. The default browser for websites is Safari.")
                 LazyVGrid(columns: [.init(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
-                    ForEach(SystemApp.allCases, id: \.rawValue) { app in
+                    ForEach(SupportedApp.allCases, id: \.rawValue) { app in
                         Button(app.rawValue) { session.submit("Open " + app.rawValue) }
                             .help("Preview opening \(app.rawValue)")
                     }
                 }
+                LazyVGrid(columns: [.init(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                    ForEach(WebSite.allCases, id: \.rawValue) { site in
+                        Button(site.rawValue) { session.submit("Open " + site.rawValue) }
+                            .help("Preview visiting \(site.rawValue)")
+                    }
+                }
                 Divider()
-                Text("Igris 1.1 · Independent voice and window assistant\nIncludes code from Freefall under the MIT license. See LICENSE and NOTICE in the app resources.")
+                Text("Igris 2.0 · Independent voice and window assistant\nIncludes code from Freefall under the MIT license. See LICENSE and NOTICE in the app resources.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(.vertical, 22).padding(.horizontal, 6)

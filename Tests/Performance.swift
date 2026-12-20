@@ -34,6 +34,11 @@ enum PerformanceChecks {
             let snap = try await Snapshot.recognize(sample, sample: true)
             guard !snap.document.find("B12").isEmpty else { throw Failure.wrongAnswer }
         }
+        let launches = ["Open Chrome", "Open Notes and Calculator", "Igris, open VS Code", "Open YouTube in Chrome",
+                        "Search Google for swift code", "Switch to WhatsApp", "Open Safari and then open Word"]
+        try await measure("Plan a launch, no signature check or dispatch", count: 1_000) { n in
+            guard case .preview = Command.parse(launches[n % launches.count]) else { throw Failure.wrongAnswer }
+        }
         let requests = [("15% of 240", "36"), ("12 miles to km", "19.312128"),
                         ("Find Gate", "B12"), ("What time is boarding?", "8:30"),
                         ("Shortcut for screenshot", "⇧⌘4"), ("What is my seat?", "4A"),

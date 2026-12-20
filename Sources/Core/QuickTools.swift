@@ -6,11 +6,19 @@ enum QuickTools {
         guard input.utf8.count <= Command.maximumBytes else { return nil }
         var text = input.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         if text.last == "?" || text.last == "." { text.removeLast() }
+        text = text.replacingOccurrences(of: "’", with: "'")
         for prefix in ["please ", "can you ", "what is ", "what's ", "calculate ", "convert ", "how much is ", "="]
         where text.hasPrefix(prefix) {
             text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
         }
+        if ["time", "what time is it", "the time", "current time", "time is it"].contains(text) {
+            return Answer(title: "Local time", body: now.formatted(date: .omitted, time: .shortened))
+        }
+        if ["date", "the date", "today's date", "what day is it", "what day is it today"].contains(text) {
+            return Answer(title: "Today", body: now.formatted(date: .complete, time: .omitted))
+        }
         if let result = cityClock(text, now: now) { return result }
+        text = SpokenText.digits(text)
         if let result = conversion(text) { return result }
         if let result = shortcut(text) { return result }
         if text.hasPrefix("tip "), let parts = pair(String(text.dropFirst(4)), on: "% on "),

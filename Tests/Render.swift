@@ -14,14 +14,19 @@ enum DesignChecks {
     static func run() async throws {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
+        #if IGRIS_CONTROL
+        let dir = URL(fileURLWithPath: ".build/control-screens", isDirectory: true)
+        #else
         let dir = URL(fileURLWithPath: ".build/screens", isDirectory: true)
+        #endif
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let session = Session()
 
         /// Draw only our own view into a bitmap. Never call a screen capture API.
         func render(_ name: String, dark: Bool = false, compact: Bool = false) async throws {
             let normal = compact ? CGSize(width: 630, height: 515) : CGSize(width: 720, height: 578)
-            let size = session.compact ? CGSize(width: 594, height: session.sizeCode == 2 ? 217 : 98) : normal
+            let size = session.live != nil ? CGSize(width: 594, height: LiveBar.height) :
+                session.compact ? CGSize(width: 594, height: session.sizeCode == 2 ? 217 : 98) : normal
             let frame = CGRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -59,6 +64,42 @@ enum DesignChecks {
         }
 
         try await render("home")
+        let io = LiveFixture()
+        let conversation = io.conversation()
+        session.prepareLive(conversation)
+        try await render("live-start", dark: true)
+        #if IGRIS_CONTROL
+        conversation.permissionRequest = { true }
+        conversation.prepareControl = { request in
+            ControlReview(label: request.label(for: .chrome) ?? "", confirmation: request.confirmation) { _ in }
+        }
+        conversation.toggleControls()
+        #endif
+        conversation.start()
+        io.say("What’s fifteen percent of two hundred forty?")
+        try await io.wait(conversation, .speaking)
+        io.finishReply()
+        try await io.wait(conversation, .listening)
+        try await render("live", dark: true)
+        io.say("Search YouTube for how to make fresh pasta")
+        io.finishReply()
+        try await io.wait(conversation, .listening)
+        try await render("live-search", dark: true)
+        #if IGRIS_CONTROL
+        io.say("New tab")
+        try await io.wait(conversation, .speaking)
+        io.finishReply()
+        try await io.wait(conversation, .listening)
+        try await render("control-preview", dark: true)
+        #endif
+        conversation.stop()
+        session.clear()
+        session.submit("Open Notes and Calculator")
+        try await render("pair", compact: true)
+        session.clear()
+        session.submit("Search YouTube for fresh pasta in Chrome")
+        try await render("web", dark: true, compact: true)
+        session.clear()
         try await render("night", dark: true)
         try await render("compact", compact: true)
         session.chooseWindow(sample: true)
@@ -92,7 +133,7 @@ enum DesignChecks {
         session.clear()
         session.submit("Open Calculator")
         try await render("preview", dark: true)
-        guard session.preview?.app == .calculator else {
+        guard session.preview?.plan.singleApp == .calculator else {
             throw NSError(domain: "Preview lost on first focus", code: 1)
         }
         session.clear()

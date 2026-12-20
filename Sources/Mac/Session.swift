@@ -8,7 +8,7 @@ final class Session: ObservableObject {
         case choosing = "Choose one window in the macOS picker"
         case reading = "Reading text on this Mac…"
         case thinking = "Working on this Mac…"
-        case launching = "Checking the Apple signature…"
+        case launching = "Verifying app signatures…"
     }
     @Published private(set) var textSource: Document?
     @Published private(set) var draft = ""
@@ -22,6 +22,9 @@ final class Session: ObservableObject {
     @Published private(set) var offeredText: String?
     @Published private(set) var dictating = false
     @Published private(set) var compact = false
+    @Published private(set) var live: LiveConversation?
+    var liveVisible: (() -> Bool)?
+    var hideLive: (() -> Void)?
     @Published private(set) var input = ""
     @Published private(set) var answer: Answer? {
         didSet {
@@ -79,9 +82,9 @@ final class Session: ObservableObject {
     private var holding = false
     var source: Document? { snapshot?.document ?? textSource }
     var canInterrupt: Bool { work == .thinking && voiceState == .idle }
-    var sizeCode: Int { !compact ? 0 : (answer != nil || !draft.isEmpty ? 2 : 1) }
+    var sizeCode: Int { live != nil ? 3 : !compact ? 0 : (answer != nil || !draft.isEmpty ? 2 : 1) }
 
-    var busy: Bool { work != nil || voiceState != .idle }
+    var busy: Bool { live != nil || work != nil || voiceState != .idle }
     var home: Bool { !help && !library && !writing && answer == nil && source == nil && preview == nil && work == nil }
     var hasData: Bool { !home || !input.isEmpty || !message.isEmpty || busy }
 
@@ -106,6 +109,11 @@ final class Session: ObservableObject {
 
     /// Changing tasks revokes previous approvals and any held picker callback.
     private func resetWork() {
+        if let active = live {
+            live = nil
+            active.stop()
+            layoutChanged?()
+        }
         operation = UUID()
         task?.cancel()
         task = nil
@@ -148,7 +156,7 @@ final class Session: ObservableObject {
     }
 
     func setCompact(_ enabled: Bool) {
-        guard compact != enabled, !enabled || (!writing && !library && !help && preview == nil) else { return }
+        guard live == nil, compact != enabled, !enabled || (!writing && !library && !help && preview == nil) else { return }
         compact = enabled
         layoutChanged?()
         requestFocus()
@@ -184,6 +192,7 @@ final class Session: ObservableObject {
         case .demo: chooseWindow(sample: true)
         case .text: beginText()
         case .dictate: toggleVoice(dictate: true)
+        case .live: prepareLive()
         case .compact: setCompact(true)
         case .request(let text): submit(text)
         case .template(let text): edit(text); requestFocus()
@@ -264,11 +273,43 @@ final class Session: ObservableObject {
     }
 
     func toggleHelp() {
+        guard live == nil else { return }
         setCompact(false)
         if help { help = false; requestFocus(); return }
         if needsWindow { answer = nil }
         cancel()
         help = true
+        armTimeout()
+    }
+
+    func prepareLive(_ controller: LiveConversation? = nil) {
+        guard !busy, !writing, preview == nil else { return }
+        resetWork()
+        let conversation = controller ?? LiveConversation(source: source, allowAI: aiEnabled, visible: { [weak self] in
+            self?.live != nil && self?.liveVisible?() == true
+        })
+        conversation.onMic = { [weak self] active in self?.microphoneChanged?(active) }
+        conversation.onActive = { [weak self] active in
+            if active { self?.idleTimer?.cancel() } else { self?.armTimeout() }
+        }
+        conversation.onExit = { [weak self, weak conversation] reason in
+            guard let self, let conversation, live === conversation else { return }
+            live = nil
+            layoutChanged?()
+            switch reason {
+            case .stopped:
+                message = "Live ended. The microphone is off."
+                armTimeout()
+                requestFocus()
+            case .clear: clear()
+            case .expired, .hidden: clear(); hideLive?()
+            case .draft(let value, let complete):
+                finishVoice(value, complete: complete, asDraft: true)
+                bringForward?()
+            }
+        }
+        live = conversation
+        layoutChanged?()
         armTimeout()
     }
 
@@ -352,10 +393,10 @@ final class Session: ObservableObject {
         case .invalid:
             message = "Use one short line without hidden characters."
         case .needsHelp: setCompact(false); help = true
-        case .preview(let app): propose(app)
+        case .preview(let plan): propose(plan)
         case .unsupportedApp:
-            answer = Answer(title: "That app isn’t on the list",
-                            body: "Igris can open a fixed set of Apple apps. Try “Open Notes” or “Open Calculator”.",
+            answer = Answer(title: "I can’t open that request",
+                            body: "Try “Open Chrome”, “Open Notes and Calculator” or “Open YouTube”. Every target must be supported.",
                             note: "Choose Guide to see the full list.")
         case .read, .find, .summarize, .textTool, .writing:
             requireWindow(command)
@@ -374,15 +415,15 @@ final class Session: ObservableObject {
                         note: "Avoid private documents, passwords and codes.")
     }
 
-    private func propose(_ app: SystemApp) {
+    private func propose(_ plan: OpenPlan) {
         setCompact(false)
-        let candidate = approval.propose(app, now: now)
+        let candidate = approval.propose(plan, now: now)
         preview = candidate
         timer = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
             guard let self, preview == candidate else { return }
             revoke()
-            message = "Approval expired. Ask again to open the app."
+            message = "Approval expired. Ask again to reopen the preview."
         }
     }
 
@@ -396,20 +437,22 @@ final class Session: ObservableObject {
     /// Only the separate confirmation button calls this function.
     func approve(_ candidate: LaunchApproval.Preview) {
         guard NSApp.isActive, preview == candidate,
-              let app = approval.take(candidate, now: now) else { revoke(); return }
+              let plan = approval.take(candidate, now: now) else { revoke(); return }
         resetWork()
         let id = operation
         work = .launching
         task = Task { [weak self] in
             do {
-                try await SystemActions.launch(app)
+                try await SystemActions.launch(plan) { [weak self] first in
+                    self?.operation == id && (!first || NSApp.isActive)
+                }
                 guard let self, operation == id else { return }
                 work = nil
-                message = "Opened \(app.rawValue)."
+                message = "Opened \(plan.title)."
             } catch {
                 guard let self, operation == id else { return }
                 work = nil
-                message = error is CancellationError ? "Launch cancelled." : "Couldn’t verify or open Apple’s \(app.rawValue) app."
+                message = SystemActions.failure(error, plan: plan)
             }
         }
     }

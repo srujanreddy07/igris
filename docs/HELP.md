@@ -14,9 +14,35 @@ Press ⌘K, search for a task and use its pin. Up to three pins appear on Home. 
 
 <p align="center"><img src="library.png" width="640" alt="Igris command library with search and pin controls"></p>
 
+## How do I talk without tapping the mic each time?
+
+Open **Live** with ⇧⌘L. Click **Start listening** or press ⌘Return. The permission prompt returns to setup, so click again after approval. A red microphone means Igris is listening. End your sentence, pause briefly and wait for the reply. **Done speaking** ends a turn manually. Igris acts only after a final transcript. A partial transcript can still change. An early interruption discards a command.
+
+| Say | What happens |
+| --- | --- |
+| Open Chrome | Igris verifies Google Chrome and asks macOS to open or activate it. |
+| Open Notes, Mail and Calculator | Igris checks all three apps before opening them in order. |
+| Open YouTube in Chrome | Chrome opens the fixed YouTube website. Without a browser name, Igris uses Safari. |
+| Search for jazz on YouTube | Review the website and query. Say **Confirm search** in the next 15 seconds. |
+| Time in London → And Tokyo? | Local city clocks without an AI call. |
+| Six times seven → Plus eight | Igris answers 42, then 50. |
+| Take a note | Speak the next phrase as a draft. Live ends and the editor opens for review. |
+| Repeat that · Mute · Unmute | Replay a reply or change spoken replies for this Live session. |
+| Stop listening | End Live. Use **Stop** when the microphone is off. |
+
+The bar can stay visible while another app has focus. Keep it on screen. Hiding, minimizing, closing or fully covering it can end a session. Each Live session lasts up to three minutes. Each recording lasts up to 20 seconds. After a quiet turn the microphone can resume while the bar remains visible. **Skip** interrupts an answer. Wait for the red microphone before speaking again. Check **Speak replies** if answers appear silently.
+
+To ask about an image or document, choose a window or paste text **before** starting Live. It uses the same still or text until Live ends. Anyone nearby may hear spoken responses. For private material, turn off **Speak replies**. To clear everything, press ⌘N or hide Igris.
+
+## Why won’t Chrome open?
+
+Make sure the home screen has **Live** and Guide shows Igris 2.0. Older versions supported only a small set of Apple apps. Try **Open Chrome**. With a single mic command or a typed request, click **Open** within 30 seconds. In Live, the final command launches Chrome directly.
+
+Igris expects Google Chrome in the main Applications folder. It rejects arbitrary paths, URLs, unsigned bundles and unexpected publishers. If an app cannot be verified, use the publisher’s official update or reinstall instructions. Never bypass a signature warning. Large apps can take several seconds to verify. Igris checks every app in a group before dispatching the first one.
+
 ## Why did voice stop?
 
-Use ⌘D for a command and ⇧⌘D for a draft. The first tap may request permissions. Tap again after approval. If you denied access, check **System Settings → Privacy & Security → Microphone** and **Speech Recognition** for Igris. Check the selected microphone under Sound. If on-device English speech is unavailable, type your request. Changing focus stops listening. Recording is bounded to 20 seconds. Hold-to-talk works only after setup and must be enabled in Guide each time Igris starts.
+Use ⌘D for a command and ⇧⌘D for a draft. The first tap may request permissions. Tap again after approval. If you denied access, check **System Settings → Privacy & Security → Microphone** and **Speech Recognition** for Igris. Check the selected microphone under Sound. If on-device English speech is unavailable, type your request. Changing focus ends a one-shot recording. Use Live for multiple requests while switching apps. Hold-to-talk works only after setup and must be enabled in Guide each time Igris starts.
 
 ## Can I inspect a selection without showing a window?
 
@@ -44,7 +70,7 @@ Use **Find** on a fresh, single-window snapshot on macOS 15.2 or later. The demo
 
 ## How do I get hands-free clicking?
 
-This build keeps App Sandbox enabled and guides the user. Ask **Show me how to use Voice Control** for a walkthrough of [Apple’s separate Voice Control feature](https://support.apple.com/guide/mac-help/mh40719/mac). Enabling Voice Control changes system-wide microphone behavior. It is optional.
+The standard build keeps App Sandbox enabled. See [Igris Control](CONTROL.md) for the separate optional build and its limited set of reviewed menu and typing actions. Ask **Show me how to use Voice Control** for a walkthrough of [Apple’s separate Voice Control feature](https://support.apple.com/guide/mac-help/mh40719/mac). Enabling Voice Control changes system-wide microphone behavior. It is optional.
 
 ## I see an Apple verification warning
 
@@ -56,16 +82,19 @@ Run `xcode-select -p`, `xcrun swiftc --version` and `xcrun --show-sdk-version`. 
 
 ## Command index
 
-The library has 50 entries. Several are templates that put a working example in the input field so you can change it before pressing Return.
+The library has 96 entries. Several are templates that put a working example in the input field so you can change it before pressing Return.
 
 | Group | Entries |
 | --- | --- |
-| Get started | Find “Gate” demo, Read a window, Work with text, Dictate a draft, Quick bar, Guide and settings |
+| Get started | Find “Gate” demo, Read a window, Work with text, Live voice, Dictate a draft, Quick bar, Guide and settings |
 | Inspect | Highlight a label, Summarize, Show text |
 | Everyday tools | Calculate, Convert units, World clock, Calculate a tip, Mac shortcut lookup |
 | Text tools | Extract emails, Extract links, Extract dates and times, Extract prices, Find action items, Count words, Clean up text, Sort lines, Mask contact details, Show key lines |
 | Writing | Polish text, Make it shorter, Draft a reply, Explain simply, Make a checklist |
 | Mac guides | Take a screenshot, Record my screen, Save as PDF, Preview a file, Find text on a page, Use Voice Control |
-| Open app previews | Calculator, Calendar, Clock, Dictionary, Finder, Freeform, Maps, Music, Notes, Preview, Reminders, Safari, System Settings, TextEdit, Weather |
+| System apps | Calculator, Calendar, Clock, Dictionary, Finder, Freeform, Maps, Music, Notes, Preview, Reminders, Safari, System Settings, TextEdit, Weather, Mail, Messages, Contacts, FaceTime, Photos, Books, Podcasts, TV, Stickies, Stocks, QuickTime Player, Voice Memos, Chess, News, Activity Monitor |
+| Installed apps | Google Chrome, Spotify, Microsoft Word, Excel, PowerPoint, Teams, WhatsApp, Telegram, Keynote, Pages, Numbers, Claude, PyCharm, Visual Studio Code, DBeaver, OneDrive |
+| Websites | Google, YouTube, Google Maps, Gmail, Google Drive, Google Calendar, Google Docs, GitHub, LinkedIn, ChatGPT, Wikipedia, Reddit, Netflix |
+| Search the web | Google, YouTube, Google Maps, GitHub and Wikipedia. The browser may keep the query in history. |
 
-A missing or unverifiable system app will fail to open. Clear the session before starting an unrelated task.
+A missing or unverifiable app will fail to open. Clear the session before starting an unrelated task.

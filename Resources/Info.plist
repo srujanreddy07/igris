@@ -10,8 +10,8 @@
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>Igris</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.1.0</string>
-    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>2.0.0</string>
+    <key>CFBundleVersion</key><string>3</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
@@ -31,7 +31,7 @@
     <key>NSScreenCaptureUsageDescription</key>
     <string>Igris takes a single snapshot of a window you choose to find and read text on this Mac. Avoid windows with sensitive information.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Use the microphone for a spoken request when you tap the mic. Recording stops after 20 seconds or when you press Stop.</string>
+    <string>Speak a request for up to 20 seconds or explicitly start Live to talk across apps for up to 3 minutes. Use Stop to end listening.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Transcribe your English request on this Mac. Igris disables voice input if on-device recognition is unavailable.</string>
     <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Igris and Freefall contributors. MIT License.</string>

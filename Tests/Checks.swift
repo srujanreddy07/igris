@@ -11,17 +11,19 @@ struct Checks {
     }
 
     mutating func commands() {
-        for app in SystemApp.allCases {
-            expect(Command.parse("Open \(app.rawValue)") == .preview(app), "Preview \(app)")
-            expect(Command.parse("Can you please launch \(app.rawValue.uppercased())?") == .preview(app), "Dictated \(app)")
-            expect(app.path.hasPrefix("/System/") && app.identifier.hasPrefix("com.apple."), "Trusted target \(app)")
+        for app in SupportedApp.allCases {
+            expect(Command.parse("Open \(app.rawValue)") == .preview(OpenPlan(app)), "Preview \(app)")
+            expect(Command.parse("Can you please launch \(app.rawValue.uppercased())?") == .preview(OpenPlan(app)), "Dictated \(app)")
+            expect(app.team == nil ? (app.path.hasPrefix("/System/") && app.identifier.hasPrefix("com.apple.")) :
+                (app.path.hasPrefix("/Applications/") && app.team?.count == 10), "Trusted target \(app)")
+            expect((try? SystemActions.requirement(for: app)) != nil, "Valid signing requirement \(app)")
         }
-        expect(Command.parse("Hey Igris, open Notes.") == .preview(.notes), "Address Igris before preview")
+        expect(Command.parse("Hey Igris, open Notes.") == .preview(OpenPlan(.notes)), "Address Igris before preview")
         expect(Command.parse("Igris, find Gate") == .find("Gate"), "Name before search")
         expect(Command.parse("Igris, 12 miles to km") == .question("12 miles to km"), "Name before utility")
-        expect(Command.parse("Igris, open Safari and mail") == .unsupportedApp, "Name does not bypass the allowlist")
-        expect(Command.parse("open text edit") == .preview(.textEdit), "Spoken TextEdit")
-        expect(Command.parse("  open     settings please. ") == .preview(.settings), "Spoken Settings")
+        expect(Command.parse("Igris, open Safari and Terminal") == .unsupportedApp, "Name does not bypass the allowlist")
+        expect(Command.parse("open text edit") == .preview(OpenPlan(.textEdit)), "Spoken TextEdit")
+        expect(Command.parse("  open     settings please. ") == .preview(OpenPlan(.settings)), "Spoken Settings")
         for payload in ["Safari https://example.com", "Terminal", "Passwords", "/tmp/Notes.app", "App Store",
                         "file:///System/Applications/Calculator.app", "Notes;open Terminal", "notes && exit",
                         "Notes then click", "Calculator or Clock", "Safari.apP", "Notes --args", "Finder/../Mail",
@@ -47,14 +49,14 @@ struct Checks {
 
     mutating func approvals() {
         var gate = LaunchApproval()
-        let a = gate.propose(.calculator, now: .zero)
-        let b = gate.propose(.notes, now: .seconds(2))
+        let a = gate.propose(OpenPlan(.calculator), now: .zero)
+        let b = gate.propose(OpenPlan(.notes), now: .seconds(2))
         expect(gate.take(a, now: .seconds(3)) == nil, "No stale preview")
-        expect(gate.take(b, now: .seconds(3)) == .notes, "Current approval")
+        expect(gate.take(b, now: .seconds(3)) == OpenPlan(.notes), "Current approval")
         expect(gate.take(b, now: .seconds(4)) == nil, "No replay")
-        let c = gate.propose(.music, now: .seconds(5))
+        let c = gate.propose(OpenPlan(.music), now: .seconds(5))
         expect(gate.take(c, now: .seconds(35)) == nil, "Expired at exact deadline")
-        let d = gate.propose(.safari, now: .zero)
+        let d = gate.propose(OpenPlan(.safari), now: .zero)
         gate.cancel()
         expect(gate.take(d, now: .seconds(1)) == nil, "Cancelled approval")
     }
@@ -92,6 +94,14 @@ struct Checks {
 @main
 struct RunChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.contains("--launch-calculator") || CommandLine.arguments.contains("--launch-chrome") {
+            try await LiveFixture.smokeLaunch(chrome: CommandLine.arguments.contains("--launch-chrome"))
+            return
+        }
+        if CommandLine.arguments.contains("--silent-speech") {
+            try await LiveFixture.silentPlayback()
+            return
+        }
         if CommandLine.arguments.contains("--benchmark") {
             try await PerformanceChecks.run()
             return
@@ -110,6 +120,11 @@ struct RunChecks {
         let restricted = await SpeechPermission.granted { reply in reply(.restricted) }
         checks.expect(granted && !denied && !restricted, "Permission callback is safe on arbitrary queues")
         checks.commands()
+        checks.launchPlans()
+        try await checks.conversations()
+        #if IGRIS_CONTROL
+        try await checks.controlActions()
+        #endif
         checks.quickTools()
         checks.textTools()
         checks.longText()
@@ -123,8 +138,14 @@ struct RunChecks {
         checks.expect(options.allowedPickerModes == .singleWindow, "Only one window")
         checks.expect(!options.allowsChangingSelectedContent, "No switching after selection")
         checks.expect(options.excludedBundleIDs.contains("com.apple.Passwords"), "Passwords excluded")
-        for app in SystemApp.allCases where FileManager.default.fileExists(atPath: app.path) {
-            checks.expect((try? SystemActions.verifiedURL(app)) != nil, "Apple signature for \(app.rawValue)")
+        for app in SupportedApp.allCases where FileManager.default.fileExists(atPath: app.path) {
+            if app.team != nil && !CommandLine.arguments.contains("--identities") { continue }
+            let start = ContinuousClock.now
+            let valid = (try? SystemActions.verifiedURL(app)) != nil
+            if app.team == nil { checks.expect(valid, "Apple signature for \(app.rawValue)") }
+            if CommandLine.arguments.contains("--identities") || !valid {
+                print("App verification", app.rawValue, valid ? "verified" : "unavailable", start.duration(to: .now))
+            }
         }
         let snapshot = try await Snapshot.recognize(Sample.boardingPass(), sample: true)
         print("Sample OCR:", snapshot.document.text.replacingOccurrences(of: "\n", with: " | "))
@@ -133,7 +154,7 @@ struct RunChecks {
         print("On-device language model available:", LocalModel.available)
         let session = Session()
         session.submit("Open Calculator")
-        checks.expect(session.preview?.app == .calculator && session.work == nil, "No automatic launch")
+        checks.expect(session.preview?.plan.singleApp == .calculator && session.work == nil, "No automatic launch")
         session.edit("")
         checks.expect(session.preview != nil, "SwiftUI reassigning the same value preserves the preview")
         session.edit("An edit")
@@ -160,6 +181,12 @@ struct RunChecks {
         session.clear()
         checks.expect(session.snapshot == nil && session.answer == nil && session.input == "", "Clear session data")
         if CommandLine.arguments.contains("--model"), LocalModel.available {
+            let earlier = LocalModel.Exchange(question: "Which planet is known as the red planet?", answer: "Mars.")
+            let followUp = try await LocalModel.answer(.question("Which planet did you just name?"), in: nil,
+                                                       live: true, previous: earlier)
+            print("Spoken follow-up", followUp.body, followUp.usage)
+            checks.expect(followUp.generated && followUp.modelAttempts == 1 && followUp.body.lowercased().contains("mars"),
+                          "One short spoken answer can use the prior turn")
             let result = try await LocalModel.answer(.question("Which city are we flying to from New York?"), in: snapshot.document)
             print("Sample window Q&A [\(result.title)]", result.body)
             checks.expect(!result.body.isEmpty && result.generated, "Model generated a response")

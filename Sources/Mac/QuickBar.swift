@@ -26,6 +26,10 @@ struct QuickBar: View {
                     }
                     .buttonStyle(.borderedProminent).tint(.red)
                 } else {
+                    Button { session.prepareLive() } label: {
+                        Label("Live", systemImage: "waveform")
+                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.lilac)
+                    }.help("Talk hands-free across apps (⇧⌘L)")
                     Button { session.toggleVoice() } label: { Image(systemName: "mic.fill") }
                         .help("Speak (⌘D)").accessibilityLabel("Speak")
                         .keyboardShortcut("m", modifiers: [.command, .shift])

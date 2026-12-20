@@ -1,4 +1,5 @@
 import AppKit
+import Accelerate
 import AVFoundation
 import Speech
 
@@ -20,15 +21,25 @@ private final class AudioPipe: @unchecked Sendable {
     let request = SFSpeechAudioBufferRecognitionRequest()
     private let lock = NSLock()
     private var ended = false
+    private var lastSound: ContinuousClock.Instant?
+    private var floor: Float = 0.001
+
+    /// Keep the endpoint open if speech continues between recognizer updates.
+    /// The tap retains a timestamp and a noise estimate, never a buffer.
+    var quiet: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastSound.map { $0.duration(to: .now) >= .milliseconds(420) } ?? true
+    }
 
     init(dictation: Bool) {
         request.addsPunctuation = dictation
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
-        request.contextualStrings = dictation ? [] : SystemApp.allCases.map(\.rawValue) + [
+        request.contextualStrings = dictation ? [] : SupportedApp.allCases.map(\.rawValue) + WebSite.allCases.map(\.rawValue) + [
             "Igris", "Arise", "Find", "Highlight", "Summarize", "Next match", "Previous match",
-            "Show all matches", "Next step", "Previous step"
+            "Show all matches", "Next step", "Previous step", "Stop listening", "Confirm search"
         ]
     }
 
@@ -36,7 +47,14 @@ private final class AudioPipe: @unchecked Sendable {
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable [weak self] buffer, _ in
             guard let self, lock.try() else { return }
             defer { lock.unlock() }
-            if !ended { request.append(buffer) }
+            guard !ended else { return }
+            if let channel = buffer.floatChannelData?.pointee, buffer.frameLength > 0 {
+                var rms: Float = 0
+                vDSP_rmsqv(channel, vDSP_Stride(buffer.stride), &rms, vDSP_Length(buffer.frameLength))
+                if rms > max(0.004, floor * 3.5) { lastSound = .now }
+                floor += (rms - floor) * (rms > floor ? 0.012 : 0.2)
+            }
+            request.append(buffer)
         }
     }
 
@@ -51,7 +69,16 @@ private final class AudioPipe: @unchecked Sendable {
 }
 
 @MainActor
-final class VoiceInput {
+protocol VoiceCapturing: AnyObject {
+    var onEvent: ((VoiceInput.Event) -> Void)? { get set }
+    var quiet: Bool { get }
+    func start(dictation: Bool, live: Bool)
+    func stop()
+    func cancel()
+}
+
+@MainActor
+final class VoiceInput: VoiceCapturing {
     enum State: Equatable { case idle, authorizing, listening, finishing }
     enum Event {
         case state(State)
@@ -70,6 +97,9 @@ final class VoiceInput {
     private var recognizer: SFSpeechRecognizer?
     private var timer: Task<Void, Never>?
     private var latest = ""
+    private var continuous = false
+    private var began: ContinuousClock.Instant?
+    var quiet: Bool { pipe?.quiet ?? true }
 
     static var authorized: Bool {
         SFSpeechRecognizer.authorizationStatus() == .authorized &&
@@ -81,16 +111,17 @@ final class VoiceInput {
         onEvent?(.state(state))
     }
 
-    func start(dictation: Bool) {
+    func start(dictation: Bool, live: Bool = false) {
         guard state == .idle else { return }
         recordingID = UUID()
         let id = recordingID
+        continuous = live
         guard Self.authorized else {
             change(.authorizing)
             Task { [weak self] in await self?.authorize(id) }
             return
         }
-        guard NSApp.isActive else { return }
+        guard live || NSApp.isActive else { return }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
               recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
             onEvent?(.message("On-device English speech is unavailable. Type your request instead."))
@@ -118,6 +149,7 @@ final class VoiceInput {
         do {
             audio.prepare()
             try audio.start()
+            began = .now
             change(.listening)
             timer = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(Self.limit)) } catch { return }
@@ -147,7 +179,7 @@ final class VoiceInput {
         guard id == recordingID else { return }
         change(.idle)
         if micOK {
-            onEvent?(.message("Ready. Tap the microphone again to speak."))
+            onEvent?(.message(continuous ? "Voice is ready. Choose Start listening." : "Ready. Tap the microphone again to speak."))
         } else if speechOK && !supportsLocal {
             onEvent?(.message("This Mac doesn’t have on-device English recognition. You can still type."))
         } else {
@@ -159,10 +191,13 @@ final class VoiceInput {
         guard id == recordingID, state == .listening || state == .finishing else { return }
         if let text, !text.isEmpty { latest = String(text.prefix(Command.maximumBytes + 1)) }
         if final || interrupted {
+            // An empty final result can never promote a partial to a command.
+            let complete = final && !interrupted && text?.isEmpty == false
             let phrase = latest
+            let idle = continuous && (began?.duration(to: .now) ?? .zero) >= .seconds(5)
             cancel()
-            if phrase.isEmpty { onEvent?(.message("No speech recognized. Tap the mic to retry or type a command.")) }
-            else { onEvent?(.finished(phrase, complete: !interrupted)) }
+            if phrase.isEmpty && !idle { onEvent?(.message("No speech recognized. Check the mic and try again.")) }
+            else { onEvent?(.finished(phrase, complete: complete)) }
         } else {
             onEvent?(.partial(latest))
         }
@@ -199,6 +234,7 @@ final class VoiceInput {
         recognizer = nil
         pipe = nil
         latest = ""
+        began = nil
         if state != .idle { change(.idle) }
     }
 }

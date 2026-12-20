@@ -2,7 +2,7 @@ import Foundation
 
 struct CatalogItem: Identifiable, Sendable {
     enum Action: Sendable {
-        case demo, window, text, compact, help, dictate
+        case demo, window, text, compact, help, dictate, live
         case request(String)
         case template(String)
     }
@@ -29,12 +29,14 @@ struct CatalogItem: Identifiable, Sendable {
 }
 
 enum Catalog {
-    static let defaults = ["demo", "window", "com.apple.calculator"]
+    static let defaults = ["demo", "window", FileManager.default.fileExists(atPath: SupportedApp.chrome.path)
+                           ? SupportedApp.chrome.identifier : SupportedApp.calculator.identifier]
     static let tools: [CatalogItem] = {
         var list: [CatalogItem] = [
             .init("demo", "Find “Gate”", "Try a sample boarding pass without sharing your screen.", "viewfinder", .demo),
             .init("window", "Read a window", "Pick one window to search, summarize or copy text.", "macwindow", .window),
             .init("text", "Work with text", "Paste a passage for private analysis.", "text.cursor", .text),
+            .init("live", "Live voice", "Keep talking while you work in other apps.", "waveform", .live),
             .init("dictate", "Dictate a draft", "Speak into an editable draft. No commands run.", "waveform", .dictate),
             .init("quick", "Quick bar", "Keep a small command bar above your work.", "rectangle.compress.vertical", .compact),
             .init("highlight", "Highlight a label", "Find and mark text in your chosen window.", "scope", .template("Find ")),
@@ -57,11 +59,16 @@ enum Catalog {
             list.append(.init("guide." + topic.rawValue, topic.rawValue, "Step-by-step Mac guide · No AI required",
                               "list.number", .request("Show me how to " + topic.rawValue)))
         }
-        for app in SystemApp.allCases {
+        for app in SupportedApp.allCases {
             let label = "Open " + app.rawValue
             let symbol = app == .calculator ? "plus.forwardslash.minus" : "macwindow.badge.plus"
             list.append(.init(app.identifier, label, "Review the request before opening an app.", symbol, .request(label)))
         }
+        for site in WebSite.allCases {
+            let label = "Open " + site.rawValue
+            list.append(.init("web." + site.rawValue, label, "Review the website and browser before visiting.", "globe", .request(label)))
+        }
+        list.append(.init("webSearch", "Search the web", "Review the exact query before Google receives it.", "magnifyingglass", .template("Search for ")))
         list.append(.init("help", "Guide and settings", "Privacy, shortcuts and on-device AI.", "gearshape", .help))
         return list
     }()

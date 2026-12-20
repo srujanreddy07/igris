@@ -1,51 +1,5 @@
 import Foundation
 
-/// Both path and identity are constants. No user-controlled URL or arguments.
-enum SystemApp: String, CaseIterable, Equatable, Sendable {
-    case calculator = "Calculator", calendar = "Calendar", clock = "Clock"
-    case dictionary = "Dictionary", finder = "Finder", freeform = "Freeform"
-    case maps = "Maps", music = "Music", notes = "Notes", preview = "Preview"
-    case reminders = "Reminders", safari = "Safari", settings = "System Settings"
-    case textEdit = "TextEdit", weather = "Weather"
-
-    var identifier: String {
-        switch self {
-        case .calculator: "com.apple.calculator"
-        case .calendar: "com.apple.iCal"
-        case .clock: "com.apple.clock"
-        case .dictionary: "com.apple.Dictionary"
-        case .finder: "com.apple.finder"
-        case .freeform: "com.apple.freeform"
-        case .maps: "com.apple.Maps"
-        case .music: "com.apple.Music"
-        case .notes: "com.apple.Notes"
-        case .preview: "com.apple.Preview"
-        case .reminders: "com.apple.reminders"
-        case .safari: "com.apple.Safari"
-        case .settings: "com.apple.systempreferences"
-        case .textEdit: "com.apple.TextEdit"
-        case .weather: "com.apple.weather"
-        }
-    }
-
-    var path: String {
-        switch self {
-        case .finder: "/System/Library/CoreServices/Finder.app"
-        case .safari: "/System/Cryptexes/App/System/Applications/Safari.app"
-        default: "/System/Applications/\(rawValue).app"
-        }
-    }
-
-    static func matching(_ name: String) -> Self? {
-        switch name {
-        case "settings", "system preferences": return .settings
-        case "text edit": return .textEdit
-        case "free form": return .freeform
-        default: return allCases.first { $0.rawValue.lowercased() == name }
-        }
-    }
-}
-
 /// A match is a source line. Moving between matches only changes the view.
 enum MatchMove: Equatable, Sendable {
     case previous, next, all, number(Int)
@@ -70,7 +24,7 @@ enum MatchMove: Equatable, Sendable {
 }
 
 enum Command: Equatable, Sendable {
-    case preview(SystemApp)
+    case preview(OpenPlan)
     case unsupportedApp
     case find(String)
     case matches(MatchMove)
@@ -94,7 +48,7 @@ enum Command: Equatable, Sendable {
 
     static let maximumBytes = 1_200
 
-    /// Only user submissions enter this parser. Matching an app only proposes it.
+    /// Only typed requests and complete command transcripts may enter this parser.
     static func parse(_ input: String) -> Self {
         guard input.utf8.count <= maximumBytes, !input.unicodeScalars.contains(where: {
             CharacterSet.controlCharacters.contains($0) || CharacterSet.illegalCharacters.contains($0)
@@ -137,10 +91,7 @@ enum Command: Equatable, Sendable {
         case "find", "highlight", "locate", "click", "show me": return .needsHelp
         default: break
         }
-        for prefix in ["open ", "launch ", "start ", "switch to "] where lower.hasPrefix(prefix) {
-            guard let app = SystemApp.matching(String(lower.dropFirst(prefix.count))) else { return .unsupportedApp }
-            return .preview(app)
-        }
+        if let launch = OpenPlan.parse(clean) { return launch }
         for prefix in ["find ", "highlight ", "locate ", "show me ", "point to ", "where is ",
                        "where's ", "click on ", "click "] where lower.hasPrefix(prefix) {
             let needle = String(clean.dropFirst(prefix.count))
@@ -156,21 +107,21 @@ enum Command: Equatable, Sendable {
 struct LaunchApproval {
     struct Preview: Equatable {
         let id = UUID()
-        let app: SystemApp
+        let plan: OpenPlan
         let deadline: Duration
     }
     private(set) var current: Preview?
 
-    mutating func propose(_ app: SystemApp, now: Duration) -> Preview {
-        let preview = Preview(app: app, deadline: now + .seconds(30))
+    mutating func propose(_ plan: OpenPlan, now: Duration) -> Preview {
+        let preview = Preview(plan: plan, deadline: now + .seconds(30))
         current = preview
         return preview
     }
 
-    mutating func take(_ candidate: Preview, now: Duration) -> SystemApp? {
+    mutating func take(_ candidate: Preview, now: Duration) -> OpenPlan? {
         guard current == candidate else { return nil }
         current = nil
-        return now < candidate.deadline ? candidate.app : nil
+        return now < candidate.deadline ? candidate.plan : nil
     }
 
     mutating func cancel() { current = nil }
