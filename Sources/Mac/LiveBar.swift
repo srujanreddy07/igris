@@ -4,7 +4,7 @@ struct LiveBar: View {
     @ObservedObject var live: LiveConversation
     let shortcut: String
     #if IGRIS_CONTROL
-    static let height: CGFloat = 292
+    static let height: CGFloat = 304
     #else
     static let height: CGFloat = 216
     #endif
@@ -50,6 +50,29 @@ struct LiveBar: View {
     }
 
     @ViewBuilder private var setup: some View {
+        #if IGRIS_CONTROL
+        Text("Say “Open PyCharm” or “Open Chrome.” Click where you want to write, then say “Type hello” or “Start typing.” Say “Stop typing” to return to commands.")
+            .font(.system(size: 14)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 12) {
+            Button(live.controlsEnabled ? "Disable controls" : "Allow Accessibility") { live.toggleControls() }
+            Toggle("Direct typing", isOn: $live.directTyping)
+                .disabled(!live.controlsEnabled).toggleStyle(.checkbox)
+            Spacer()
+            Picker("Session", selection: Binding(get: { live.duration / 60 }, set: { live.setMinutes($0) })) {
+                ForEach([3, 15, 30, 60], id: \.self) { Text("\($0) min").tag($0) }
+            }.labelsHidden().frame(width: 90).accessibilityLabel("Session length")
+        }.disabled(live.phase != .ready)
+        Text("Nearby voices can open apps and sites\(live.directTyping && live.controlsEnabled ? " and type without review" : ""). Only start in a trusted place.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: live.response.isEmpty ? (live.voiceReady ? "Voice is ready. Say “Stop listening” to finish." : "Start listening will request Microphone and Speech Recognition.") : live.response)
+            .font(.callout).foregroundStyle(Color.lilac).lineLimit(2)
+            .task {
+                while !Task.isCancelled {
+                    live.refreshPermissions()
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                }
+            }
+        #else
         Text("Talk hands-free for 3 minutes across apps. Nearby voices can open verified apps and sites. Say “Confirm search” to share a query with a website.")
             .font(.system(size: 14)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
         if !live.response.isEmpty {
@@ -58,19 +81,16 @@ struct LiveBar: View {
             Text(live.hasSource ? "Replies may read your selected source aloud." : "Igris pauses the mic while speaking. Say “Stop listening” to finish.")
                 .font(.callout).foregroundStyle(Color.lilac)
         }
-        #if IGRIS_CONTROL
-        HStack(spacing: 14) {
-            Button(live.controlsEnabled ? "Disable controls" : "Enable controls") { live.toggleControls() }
-                .disabled(live.phase != .ready)
-            Text("Outside App Sandbox. Optional Accessibility access allows browser menu actions and typing in TextEdit.")
-                .font(.caption).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-        }
         #endif
         Spacer(minLength: 0)
         HStack(spacing: 13) {
             Toggle("Speak replies", isOn: Binding(get: { !live.muted }, set: { _ in live.toggleMute() }))
                 .toggleStyle(.checkbox).font(.callout)
             Spacer()
+            #if IGRIS_CONTROL
+            Button { PhoneStation.shared.show() } label: { Label("iPhone", systemImage: "iphone") }
+                .disabled(live.phase != .ready)
+            #endif
             Button("Cancel") { live.stop() }
             Button("Start listening") { live.start() }
                 .buttonStyle(.borderedProminent).tint(Color.dive).disabled(live.phase != .ready)
@@ -91,8 +111,12 @@ struct LiveBar: View {
         #if IGRIS_CONTROL
         if let review = live.review {
             Text("Say “\(review.confirmation.capitalized)” or “Cancel” within 15 seconds.").foregroundStyle(Color.lilac)
+        } else if let label = live.typingLabel {
+            Label("Typing in \(label)  ·  Say “Stop typing” for commands.", systemImage: "keyboard")
+                .font(.callout.bold()).foregroundStyle(Color.lilac)
         } else if live.controlsEnabled {
-            Text("App controls on  ·  Try “New tab” in Chrome or “Type hello” in TextEdit.").font(.callout).foregroundStyle(Color.lilac)
+            Text(live.directTyping ? "Direct typing on  ·  Click a text field and say “Start typing”." : "Review mode  ·  Try “New tab” in Chrome or “Type hello”.")
+                .font(.callout).foregroundStyle(Color.lilac)
         }
         #endif
         Divider().overlay(Color.white.opacity(0.06))
@@ -108,7 +132,11 @@ struct LiveBar: View {
                 if live.canSkip {
                     Button("Skip") { live.skip() }
                 } else if live.isListening {
+                    #if IGRIS_CONTROL
+                    Button(live.typingLabel != nil ? "Stop typing" : "Done speaking") { live.endPhrase() }
+                    #else
                     Button("Done speaking") { live.endPhrase() }
+                    #endif
                 } else {
                     Text("Microphone off").foregroundStyle(.secondary)
                 }

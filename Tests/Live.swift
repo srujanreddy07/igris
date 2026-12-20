@@ -101,8 +101,7 @@ extension LiveFixture {
 
     /// Only run explicitly with --launch-calculator or --launch-chrome. Exercise the production
     /// launch path from a simulated final utterance inside App Sandbox.
-    static func smokeLaunch(chrome: Bool) async throws {
-        let target: SupportedApp = chrome ? .chrome : .calculator
+    static func smokeLaunch(_ target: SupportedApp) async throws {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let io = LiveFixture()
@@ -111,12 +110,18 @@ extension LiveFixture {
         defer { live.stop() }
         guard live.phase == .listening else { throw CocoaError(.executableRuntimeMismatch) }
         let start = ContinuousClock.now
-        io.say(chrome ? "Open Chrome" : "Open Calculator")
+        io.say("Open " + target.rawValue)
         for _ in 0..<500 {
             if live.phase == .speaking { break }
             if live.phase == .listening && live.response == "Opened \(target.rawValue)." {
                 let targets = NSRunningApplication.runningApplications(withBundleIdentifier: target.identifier)
-                if targets.contains(where: { !$0.isTerminated && $0.bundleURL?.path == target.path && $0.isActive }) {
+                if targets.contains(where: {
+                    #if IGRIS_CONTROL
+                    $0.isActive && AppAccess.matches($0, target)
+                    #else
+                    !$0.isTerminated && $0.bundleURL?.path == target.path && $0.isActive
+                    #endif
+                }) {
                     print("Live activated verified", target.rawValue, "and returned to listening in", start.duration(to: .now))
                     return
                 }

@@ -288,6 +288,12 @@ final class Session: ObservableObject {
         let conversation = controller ?? LiveConversation(source: source, allowAI: aiEnabled, visible: { [weak self] in
             self?.live != nil && self?.liveVisible?() == true
         })
+        #if IGRIS_CONTROL
+        if controller == nil {
+            conversation.configureDesktop()
+            conversation.actionsAllowed = { DesktopGate.unlocked }
+        }
+        #endif
         conversation.onMic = { [weak self] active in self?.microphoneChanged?(active) }
         conversation.onActive = { [weak self] active in
             if active { self?.idleTimer?.cancel() } else { self?.armTimeout() }

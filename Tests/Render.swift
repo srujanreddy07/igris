@@ -25,14 +25,24 @@ enum DesignChecks {
         /// Draw only our own view into a bitmap. Never call a screen capture API.
         func render(_ name: String, dark: Bool = false, compact: Bool = false) async throws {
             let normal = compact ? CGSize(width: 630, height: 515) : CGSize(width: 720, height: 578)
-            let size = session.live != nil ? CGSize(width: 594, height: LiveBar.height) :
+            let requestedSize = session.live != nil ? CGSize(width: 594, height: LiveBar.height) :
                 session.compact ? CGSize(width: 594, height: session.sizeCode == 2 ? 217 : 98) : normal
+            #if IGRIS_CONTROL
+            let size = name == "iphone" ? CGSize(width: 484, height: 612) : requestedSize
+            #else
+            let size = requestedSize
+            #endif
             let frame = CGRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             let content = PanelView(session: session).environment(\.colorScheme, dark ? .dark : .light)
+            #if IGRIS_CONTROL
+            let root = name == "iphone" ? AnyView(PhonePanel(station: PhoneStation())) : AnyView(content)
+            let hosted = NSHostingView(rootView: root)
+            #else
             let hosted = NSHostingView(rootView: content)
+            #endif
             hosted.sizingOptions = []
             hosted.frame = frame
             window.contentView = hosted
@@ -63,9 +73,16 @@ enum DesignChecks {
             print("Rendered", name)
         }
 
+        #if IGRIS_CONTROL
+        try await render("iphone", dark: true)
+        #endif
         try await render("home")
         let io = LiveFixture()
         let conversation = io.conversation()
+        #if IGRIS_CONTROL
+        conversation.directTyping = true
+        conversation.setMinutes(15)
+        #endif
         session.prepareLive(conversation)
         try await render("live-start", dark: true)
         #if IGRIS_CONTROL
@@ -91,6 +108,12 @@ enum DesignChecks {
         io.finishReply()
         try await io.wait(conversation, .listening)
         try await render("control-preview", dark: true)
+        conversation.beginWriting = {
+            TypingDestination(label: "PyCharm", unchanged: { true }) { _, _ in }
+        }
+        io.say("Start typing")
+        try await io.wait(conversation, .listening)
+        try await render("typing", dark: true)
         #endif
         conversation.stop()
         session.clear()

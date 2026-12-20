@@ -2,7 +2,7 @@
 import Foundation
 
 /// This target has a short, explicit vocabulary. Speech never supplies a
-/// menu path or control identifier. Text insertion is limited to TextEdit.
+/// menu path or control identifier. Only a direct user utterance can supply text.
 struct ControlRequest: Equatable {
     enum Action: Equatable {
         case newTab, newWindow, nextTab, previousTab, back, forward, zoomIn, zoomOut, newDocument
@@ -21,10 +21,9 @@ struct ControlRequest: Equatable {
     static func parse(_ text: String) -> ControlRequest? {
         guard Command.parse(text) != .invalid else { return nil }
         let raw = text.trimmingCharacters(in: .whitespaces)
-        if raw.lowercased().hasPrefix("type ") {
-            let value = String(raw.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-            guard !value.isEmpty, value.count <= 100, value.utf8.count <= 240, PromptText.scrub(value) == value else { return nil }
-            return ControlRequest(action: .insert(value), requestedApp: .textEdit)
+        if let value = DictatedPhrase.oneShot(raw) {
+            guard !value.isEmpty, DictatedPhrase.safe(value) else { return nil }
+            return ControlRequest(action: .insert(value), requestedApp: nil)
         }
         var phrase = SpokenText.control(raw)
         var requestedApp: SupportedApp?
@@ -67,8 +66,8 @@ struct ControlRequest: Equatable {
         }
     }
 
-    func label(for app: SupportedApp) -> String? {
-        if case .insert(let text) = action, app == .textEdit { return "Insert “\(text)” in TextEdit" }
+    @MainActor func label(for app: SupportedApp) -> String? {
+        if case .insert(let text) = action, FocusedWriter.supported.contains(app) { return "Insert “\(text)” in \(app.rawValue)" }
         guard let menu = menu(for: app) else { return nil }
         return "\(app.rawValue)   ›   \(menu.title)   ›   \(menu.item)"
     }

@@ -22,6 +22,16 @@ Igris uses the Mac’s own speech, text recognition, and optional language model
 
 **Version 2.0.0 is a source release.** Build it on your Mac with Apple’s developer tools. There is no Developer ID–signed, notarized download for this version. Never disable Gatekeeper to run Igris. See [Apple’s guide to opening Mac apps safely](https://support.apple.com/en-us/102445).
 
+## Highlights
+
+| | |
+|---|---|
+| **On-device AI** | Swift 6 (~4,800 lines) on Apple's Foundation Models (on-device LLM), Vision OCR and Speech. No API keys, network service, analytics or third-party packages |
+| **Context budgeting** | Long sources are ranked and trimmed before they reach the model. In the benchmark, a question about a 28,992-byte report sent 1,436 bytes, **95% less text**, and kept the answer. Output is capped at 220 tokens, and the model has no tools |
+| **Zero-token fast path** | Built-ins (math, conversions, search, labeled-field lookup, guided steps) are answered by deterministic code in **0.055 ms median**. 1,000 rotating requests made zero model calls |
+| **Privacy by design** | App Sandbox, the system window picker (no blanket screen recording), session-only memory that clears after 3 minutes, credential masking before text is split, and an Apple signature check before opening any app |
+| **Verified** | `make check` runs the tests, a source audit, bundle and sandbox verification and negative security tests; `make ci` also renders test screens for both architectures. Benchmarks use synthetic data ([measurements](docs/RESEARCH.md)) |
+
 ## Build and open
 
 1. Download the source ZIP from GitHub and expand it. Review the source, especially [Makefile](Makefile) and [Tools](Tools), before building.

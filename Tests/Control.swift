@@ -12,10 +12,10 @@ extension Checks {
         }
         expect(ControlRequest.parse("Open a new tab in Chrome")?.label(for: .safari) == nil, "Do not substitute browsers")
         expect(ControlRequest.parse("New document")?.menu(for: .textEdit)?.item == "New", "File > New in TextEdit")
-        expect(ControlRequest.parse("Type Open Notes")?.label(for: .chrome) == nil, "Never type in a browser")
+        expect(ControlRequest.parse("Type Open Notes")?.label(for: .chrome) != nil, "Preview in ordinary browser fields")
         expect(ControlRequest.parse("Type Open Notes")?.action == .insert("Open Notes"), "Preserve dictated words")
         for bad in ["Click Submit", "Click Allow", "Click Buy", "Click Send", "Delete", "Type ", "Type a\nb",
-                    "Type password:abcdef", "Type " + String(repeating: "x", count: 101), "Zoom in and send",
+                    "Type password:abcdef", "Type " + String(repeating: "x", count: 1201), "Zoom in and send",
                     "Open a new tab and search for something", "Press Return", "Click 123", "Open Notes"] {
             expect(ControlRequest.parse(bad) == nil, "Reject arbitrary UI actions \(bad.prefix(18))")
         }

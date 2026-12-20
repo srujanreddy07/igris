@@ -42,7 +42,11 @@ enum SystemActions {
     static func verifiedURL(_ app: SupportedApp) throws -> URL {
         let url = URL(fileURLWithPath: app.path, isDirectory: true)
         let resolved = url.resolvingSymlinksInPath().path
-        guard app.team == nil ? resolved.hasPrefix("/System/") : (resolved == app.path && resolved.hasPrefix("/Applications/"))
+        var approvedFolder = resolved.hasPrefix("/Applications/")
+        #if IGRIS_CONTROL
+        if app == .pyCharm && resolved == InstalledApp.personal.appendingPathComponent("PyCharm.app").path { approvedFolder = true }
+        #endif
+        guard app.team == nil ? resolved.hasPrefix("/System/") : (resolved == app.path && approvedFolder)
         else { throw LaunchError.unverified(app) }
         try verify(url, as: app)
         return url
@@ -52,6 +56,9 @@ enum SystemActions {
     /// verification or between launches prevents any remaining dispatches.
     @MainActor
     static func launch(_ plan: OpenPlan, allowed: @MainActor (_ first: Bool) -> Bool) async throws {
+        #if IGRIS_CONTROL
+        if let app = plan.singleApp, AppAccess.activate(app, allowed: { allowed(true) }) { return }
+        #endif
         let urls = try await withThrowingTaskGroup(of: (Int, URL).self) { group in
             for (index, app) in plan.apps.enumerated() {
                 group.addTask(priority: .userInitiated) {
@@ -66,18 +73,29 @@ enum SystemActions {
         for (index, url) in urls.enumerated() {
             try Task.checkCancellation()
             guard allowed(index == 0) else { throw CancellationError() }
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = true
-            config.addsToRecentItems = false
-            config.createsNewApplicationInstance = false
-            config.allowsRunningApplicationSubstitution = false
             if let web = plan.web {
                 guard let destination = web.url, destination.scheme == "https", plan.apps == [web.browser]
                 else { throw LaunchError.invalidSite }
-                _ = try await NSWorkspace.shared.open([destination], withApplicationAt: url, configuration: config)
+                try await dispatch(url, destination: destination)
             } else {
-                _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+                try await dispatch(url)
             }
+        }
+    }
+
+    @MainActor
+    static func dispatch(_ url: URL, destination: URL? = nil) async throws {
+        try Task.checkCancellation()
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        config.addsToRecentItems = false
+        config.createsNewApplicationInstance = false
+        config.allowsRunningApplicationSubstitution = false
+        if let destination {
+            guard destination.scheme == "https", destination.host != nil else { throw LaunchError.invalidSite }
+            _ = try await NSWorkspace.shared.open([destination], withApplicationAt: url, configuration: config)
+        } else {
+            _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
         }
     }
 

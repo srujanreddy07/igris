@@ -118,6 +118,11 @@ enum SupportedApp: String, CaseIterable, Sendable {
         case .safari: "/System/Cryptexes/App/System/Applications/Safari.app"
         case .activityMonitor: "/System/Applications/Utilities/Activity Monitor.app"
         case .voiceMemos: "/System/Applications/VoiceMemos.app"
+        #if IGRIS_CONTROL
+        case .pyCharm:
+            FileManager.default.fileExists(atPath: InstalledApp.personal.appendingPathComponent("PyCharm.app").path)
+                ? InstalledApp.personal.appendingPathComponent("PyCharm.app").path : "/Applications/PyCharm.app"
+        #endif
         case .vsCode: Self.codePath
         default: (team == nil ? "/System/Applications/" : "/Applications/") + rawValue + ".app"
         }

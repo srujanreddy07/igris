@@ -151,6 +151,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         #if !IGRIS_CONTROL
         NSApp.servicesProvider = selectionService
+        #else
+        session.prepareLive()
         #endif
         show()
     }
@@ -184,6 +186,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         else { togglePanel(); return }
         guard let button = statusItem.button else { return }
         let options = NSMenu()
+        #if IGRIS_CONTROL
+        options.addItem(withTitle: PhoneStation.shared.stage == .paired ? "iPhone connected…" : "iPhone…",
+                        action: #selector(showPhone), keyEquivalent: "").target = self
+        options.addItem(withTitle: "Live voice", action: #selector(showVoice), keyEquivalent: "").target = self
+        #endif
         options.addItem(withTitle: "Show Igris", action: #selector(show), keyEquivalent: "").target = self
         options.addItem(withTitle: "Clear & Hide", action: #selector(hideAndClear), keyEquivalent: "").target = self
         options.addItem(.separator())
@@ -268,13 +275,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    #if IGRIS_CONTROL
+    @objc private func showPhone() { PhoneStation.shared.show() }
+
+    @objc private func showVoice() {
+        session.prepareLive()
+        show()
+    }
+    #endif
+
     @objc func show() {
         marker.cancel()
         guard let panel else { return }
         let screens = NSScreen.screens.map { (frame: $0.frame, visible: $0.visibleFrame) }
         if !panel.isVisible, let visible = Geometry.visibleFrame(at: NSEvent.mouseLocation, screens: screens) {
             let size = panel.frame.size
-            let y = session.compact ? visible.maxY - 12 - size.height : visible.midY - size.height / 2
+            let y = session.compact || session.live != nil ? visible.maxY - 12 - size.height : visible.midY - size.height / 2
             let centered = CGRect(x: visible.midX - size.width / 2, y: y,
                                   width: size.width, height: size.height)
             panel.setFrame(Geometry.clamped(centered, to: visible).integral, display: false)
@@ -311,6 +327,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         marker.cancel()
         talkKey?.unregister()
         hotKey?.unregister()
+        #if IGRIS_CONTROL
+        PhoneStation.shared.stop()
+        #endif
         session.clear()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }

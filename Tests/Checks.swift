@@ -14,8 +14,12 @@ struct Checks {
         for app in SupportedApp.allCases {
             expect(Command.parse("Open \(app.rawValue)") == .preview(OpenPlan(app)), "Preview \(app)")
             expect(Command.parse("Can you please launch \(app.rawValue.uppercased())?") == .preview(OpenPlan(app)), "Dictated \(app)")
+            var folder = app.path.hasPrefix("/Applications/")
+            #if IGRIS_CONTROL
+            if app == .pyCharm { folder = folder || app.path == InstalledApp.personal.appendingPathComponent("PyCharm.app").path }
+            #endif
             expect(app.team == nil ? (app.path.hasPrefix("/System/") && app.identifier.hasPrefix("com.apple.")) :
-                (app.path.hasPrefix("/Applications/") && app.team?.count == 10), "Trusted target \(app)")
+                (folder && app.team?.count == 10), "Trusted target \(app)")
             expect((try? SystemActions.requirement(for: app)) != nil, "Valid signing requirement \(app)")
         }
         expect(Command.parse("Hey Igris, open Notes.") == .preview(OpenPlan(.notes)), "Address Igris before preview")
@@ -94,8 +98,28 @@ struct Checks {
 @main
 struct RunChecks {
     @MainActor static func main() async throws {
+        #if IGRIS_CONTROL
+        if CommandLine.arguments.contains("--launch-pycharm") {
+            try await LiveFixture.smokeLaunch(.pyCharm)
+            return
+        }
+        if CommandLine.arguments.contains("--phone-network") {
+            try await PhoneFixture.audioTest()
+            return
+        }
+        if CommandLine.arguments.contains("--phone-audio"), #available(macOS 26.0, *) {
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: ".build/control-sample.pcm"))
+            let start = ContinuousClock.now
+            let text = try await LocalAudio.phone(bytes)
+            guard Command.parse(text) == .preview(OpenPlan(.chrome)) else {
+                throw NSError(domain: "Synthetic speech did not resolve to Chrome", code: 1)
+            }
+            print("Recognized synthetic Open Chrome on device in", start.duration(to: .now))
+            return
+        }
+        #endif
         if CommandLine.arguments.contains("--launch-calculator") || CommandLine.arguments.contains("--launch-chrome") {
-            try await LiveFixture.smokeLaunch(chrome: CommandLine.arguments.contains("--launch-chrome"))
+            try await LiveFixture.smokeLaunch(CommandLine.arguments.contains("--launch-chrome") ? .chrome : .calculator)
             return
         }
         if CommandLine.arguments.contains("--silent-speech") {
@@ -124,6 +148,8 @@ struct RunChecks {
         try await checks.conversations()
         #if IGRIS_CONTROL
         try await checks.controlActions()
+        try await checks.directTyping()
+        try await checks.phone()
         #endif
         checks.quickTools()
         checks.textTools()

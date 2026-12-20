@@ -39,7 +39,8 @@ private final class AudioPipe: @unchecked Sendable {
         request.taskHint = .dictation
         request.contextualStrings = dictation ? [] : SupportedApp.allCases.map(\.rawValue) + WebSite.allCases.map(\.rawValue) + [
             "Igris", "Arise", "Find", "Highlight", "Summarize", "Next match", "Previous match",
-            "Show all matches", "Next step", "Previous step", "Stop listening", "Confirm search"
+            "Show all matches", "Next step", "Previous step", "Stop listening", "Confirm search",
+            "PyCharm", "Open PyCharm", "Google Chrome", "Start typing", "Stop typing", "Confirm typing"
         ]
     }
 

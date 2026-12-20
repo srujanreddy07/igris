@@ -61,18 +61,190 @@ final class LiveConversation: ObservableObject {
     var permissionRequest: @MainActor () -> Bool = ForegroundControl.requestPermission
     var prepareControl: @MainActor (ControlRequest) async throws -> ControlReview = ForegroundControl.prepare
 
+    @Published var directTyping = false
+    @Published private(set) var typingLabel: String?
+    @Published private(set) var duration = LiveConversation.limit
+    @Published private(set) var voiceReady = false
+    private var setupWantsControls = false
+    private var stream: (any LiveTranscribing)?
+    private var destination: TypingDestination?
+    private var continuing = false
+    private(set) var onPhone = false
+    private(set) var phoneSpeech = ""
+    var actionsAllowed: @MainActor () -> Bool = { true }
+    var beginWriting: @MainActor () throws -> TypingDestination = FocusedWriter.begin
+    var streamFactory: (@MainActor () -> (any LiveTranscribing)?)?
+    var openInstalled: @MainActor (String, @escaping @MainActor () -> Bool) async throws -> String = AppAccess.open
+
+    func configureDesktop() {
+        guard phase == .ready else { return }
+        setMinutes(15)
+        setupWantsControls = true
+        directTyping = true
+        streamFactory = {
+            if #available(macOS 26.0, *) { return DictationStream() }
+            return nil
+        }
+        refreshPermissions()
+    }
+
+    func configurePhone(allowTyping: Bool, allowed: @escaping @MainActor () -> Bool) {
+        guard phase == .ready else { return }
+        onPhone = true
+        duration = 8 * 3600
+        controlsEnabled = allowTyping
+        directTyping = allowTyping
+        actionsAllowed = allowed
+    }
+
+    func setMinutes(_ minutes: Int) {
+        guard phase == .ready, [3, 15, 30, 60].contains(minutes) else { return }
+        duration = minutes * 60
+        seconds = duration
+    }
+
+    func refreshPermissions() {
+        guard !onPhone, phase == .ready else { return }
+        let access = setupWantsControls && ForegroundControl.authorized
+        if controlsEnabled != access {
+            controlsEnabled = access
+            if access { response = "Accessibility is ready. Select a text field before asking me to type." }
+        }
+        let ready = VoiceInput.authorized
+        if voiceReady != ready { voiceReady = ready }
+    }
+
     func toggleControls() {
         guard phase == .ready && visible() else { return }
-        if controlsEnabled {
-            controlsEnabled = false
-            response = "Controls off."
+        setupWantsControls = !controlsEnabled
+        controlsEnabled = setupWantsControls && permissionRequest()
+        response = controlsEnabled ? (directTyping ? "Direct typing is on." : "Confirm each preview or cancel.") :
+            (setupWantsControls ? "Allow Igris Control in Privacy & Security → Accessibility." : "App controls off.")
+    }
+
+    private var actionDenied: String {
+        onPhone ? "Unlock the Mac and enable phone controls to do that." : "Unlock the Mac to do that."
+    }
+
+    private func startWriting(_ first: String? = nil) {
+        guard actionsAllowed() else { reply(actionDenied); return }
+        guard controlsEnabled, directTyping else {
+            reply(onPhone ? "Enable typing on the Mac before pairing." : "Enable Accessibility and Direct typing in Live setup.")
             return
         }
-        controlsEnabled = permissionRequest()
-        response = controlsEnabled ? "After each preview, confirm the action or cancel." :
-            "Controls off. Allow Accessibility in System Settings, then try again."
+        do {
+            let target = try beginWriting()
+            if let first {
+                guard DictatedPhrase.safe(first) else { throw DictatedPhrase.Issue.rejected }
+                try target.insert(first) { self.actionsAllowed() && self.controlsEnabled && self.check() }
+                caption = target.label
+                response = "Typed in \(target.label)."
+                resume(after: .milliseconds(55))
+                return
+            }
+            destination = target
+            typingLabel = target.label
+            continuing = false
+            response = "Typing in \(target.label). Say “Stop typing” to return to commands."
+            caption = "Text only"
+            if let stream = streamFactory?() {
+                self.stream = stream
+                phase = .resuming
+                let token = turn
+                stream.start { [weak self] event in
+                    guard let self, turn == token, destination != nil, check(), turn == token else { return }
+                    switch event {
+                    case .ready:
+                        phase = .listening
+                        onMic?(true)
+                    case .update(let words):
+                        if isListening { transcript = words }
+                    case .segment(let words):
+                        if isListening { writeSegment(words, complete: true) }
+                    case .interrupted:
+                        stopWriting("Audio interrupted. Check the last phrase before starting again.")
+                    case .unavailable:
+                        self.stream = nil
+                        resume(after: .milliseconds(40))
+                    }
+                }
+            } else { resume(after: .milliseconds(40)) }
+        } catch { reply((error as? DictatedPhrase.Issue)?.rawValue ?? DictatedPhrase.Issue.unknown.rawValue) }
+    }
+
+    private func endInsertion() {
+        stream?.stop()
+        stream = nil
+        destination = nil
+        typingLabel = nil
+        continuing = false
+    }
+
+    func stopWriting(_ message: String = "Typing stopped. Ready for commands.") {
+        guard destination != nil else { return }
+        cancelTurn()
+        response = message
+        caption = ""
+        transcript = ""
+        resume(after: .milliseconds(70))
+    }
+
+    private func writeSegment(_ text: String, complete: Bool) {
+        guard let target = destination else { return }
+        guard complete else { stopWriting("I missed the end. Typing stopped. Check the last phrase."); return }
+        switch SpokenText.control(text) {
+        case "stop typing", "end typing", "stop dictating", "stop dictation", "command mode":
+            stopWriting(); return
+        case "stop listening", "end session": stop(); return
+        default: break
+        }
+        do {
+            guard actionsAllowed(), target.unchanged() else { throw DictatedPhrase.Issue.changed }
+            let phrase = try DictatedPhrase.formatted(text, continuing: continuing)
+            try target.insert(phrase) {
+                self.destination === target && self.controlsEnabled && self.actionsAllowed() && self.check()
+            }
+            continuing = true
+            transcript = text
+            response = "Typed in \(target.label)."
+            if stream == nil { resume(after: .milliseconds(40)) }
+        } catch {
+            if destination != nil { stopWriting((error as? DictatedPhrase.Issue)?.rawValue ?? DictatedPhrase.Issue.unknown.rawValue) }
+        }
+    }
+
+    private func openExtra(_ phrase: String) {
+        guard actionsAllowed() else { reply(actionDenied); return }
+        phase = .opening
+        response = "Checking installed apps and websites…"
+        let id = turn, openInstalled = openInstalled
+        work = Task { [weak self] in
+            do {
+                try Task.checkCancellation()
+                let name = try await openInstalled(phrase) { [weak self] in
+                    guard let self, turn == id, !Task.isCancelled else { return false }
+                    return actionsAllowed() && check()
+                }
+                guard let self, turn == id, check() else { return }
+                caption = "Verified"
+                response = "Opened \(name)."
+                lastReply = response
+                resume(after: .milliseconds(65))
+            } catch {
+                guard let self, turn == id, check() else { return }
+                reply((error as? InstalledApp.Issue)?.rawValue ?? "I couldn’t open that. Check the app and try again.")
+            }
+        }
     }
     #endif
+
+    private var timeLimit: Int {
+        #if IGRIS_CONTROL
+        return duration
+        #else
+        return Self.limit
+        #endif
+    }
 
     init(source: Document?, allowAI: Bool,
          mic: any VoiceCapturing = VoiceInput(), speaker: any LiveSpeaking = LiveSpeaker(),
@@ -103,7 +275,7 @@ final class LiveConversation: ObservableObject {
         guard !finished, phase == .ready, visible() else { return }
         began = now()
         onActive?(true)
-        seconds = Self.limit
+        seconds = timeLimit
         response = ""
         transcript = ""
         caption = ""
@@ -122,8 +294,14 @@ final class LiveConversation: ObservableObject {
         guard !finished, let began else { return false }
         guard visible() else { stop(.hidden); return false }
         let current = now()
-        let remaining = Self.limit - Int(began.duration(to: current).components.seconds)
+        let remaining = timeLimit - Int(began.duration(to: current).components.seconds)
         guard remaining > 0 else { stop(.expired); return false }
+        #if IGRIS_CONTROL
+        if !onPhone, let destination, !destination.unchanged() || !actionsAllowed() {
+            pause("Typing paused because the app changed. Choose Start listening to continue.")
+            return false
+        }
+        #endif
         if seconds != remaining { seconds = remaining }
         if let searchExpires, current >= searchExpires {
             clearSearch()
@@ -192,6 +370,9 @@ final class LiveConversation: ObservableObject {
         work = nil
         speakingSince = nil
         speaker.stop()
+        #if IGRIS_CONTROL
+        endInsertion()
+        #endif
         mic.cancel()
         onMic?(false)
         clearSearch()
@@ -225,6 +406,9 @@ final class LiveConversation: ObservableObject {
 
     func endPhrase() {
         guard phase == .listening, check() else { return }
+        #if IGRIS_CONTROL
+        if destination != nil { stopWriting(); return }
+        #endif
         endpoint?.cancel()
         mic.stop()
     }
@@ -237,7 +421,11 @@ final class LiveConversation: ObservableObject {
         if review != nil, searchExpires == nil { searchExpires = now() + .seconds(15) }
         #endif
         if pendingSearch != nil, searchExpires == nil { searchExpires = now() + .seconds(15) }
+        #if IGRIS_CONTROL
+        mic.start(dictation: dictating || destination != nil, live: true)
+        #else
         mic.start(dictation: dictating, live: true)
+        #endif
     }
 
     private func resume(after delay: Duration) {
@@ -276,6 +464,14 @@ final class LiveConversation: ObservableObject {
             endpoint = nil
             turn = UUID()
             phase = .thinking
+            #if IGRIS_CONTROL
+            phoneSpeech = ""
+            if destination != nil {
+                if text.isEmpty { resume(after: .milliseconds(60)) }
+                else { writeSegment(text, complete: complete) }
+                return
+            }
+            #endif
             if text.isEmpty {
                 if dictating { dictating = false; response = "No draft heard. Ask again to dictate." }
                 resume(after: resumeDelay)
@@ -301,7 +497,11 @@ final class LiveConversation: ObservableObject {
     private func armEndpoint() {
         endpoint?.cancel()
         let id = turn
+        #if IGRIS_CONTROL
+        let delay = destination != nil ? .milliseconds(750) : (dictating ? .milliseconds(1500) : settleDelay)
+        #else
         let delay = dictating ? .milliseconds(1500) : settleDelay
+        #endif
         endpoint = Task { [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }
             while !Task.isCancelled {
@@ -322,6 +522,19 @@ final class LiveConversation: ObservableObject {
         clearSearch()
         caption = ""
         if command == .invalid { reply("Use one short request without sensitive data."); return }
+        #if IGRIS_CONTROL
+        if ["start typing", "start dictation", "type what i say", "type everything i say", "dictation mode"].contains(value),
+           value != "start dictation" || directTyping {
+            startWriting(); return
+        }
+        if let first = DictatedPhrase.oneShot(text) {
+            guard DictatedPhrase.safe(first) else { reply(DictatedPhrase.Issue.rejected.rawValue); return }
+            if directTyping { startWriting(first); return }
+        }
+        if onPhone && ["dictate a draft", "take a note", "start dictation"].contains(value) {
+            reply("To dictate on the Mac, select a text field and say Start typing."); return
+        }
+        #endif
         switch value {
         case "stop", "stop listening", "end live", "end session", "go to sleep", "goodbye":
             stop(); return
@@ -343,6 +556,7 @@ final class LiveConversation: ObservableObject {
         }
         #if IGRIS_CONTROL
         if ["confirm action", "confirm typing"].contains(value) {
+            guard actionsAllowed() else { reply(actionDenied); return }
             guard controlsEnabled, let prior, let expires, prior.confirmation == value, now() < expires else {
                 reply("There’s no matching action to confirm.")
                 return
@@ -351,7 +565,8 @@ final class LiveConversation: ObservableObject {
             return
         }
         if let request = ControlRequest.parse(text) {
-            guard controlsEnabled else { reply("Turn on app controls before starting Live."); return }
+            guard actionsAllowed() else { reply(actionDenied); return }
+            guard controlsEnabled else { reply(onPhone ? "Enable app controls on the Mac before pairing." : "Enable app controls in Live setup."); return }
             prepare(request)
             return
         }
@@ -371,6 +586,9 @@ final class LiveConversation: ObservableObject {
             caption = "\(plan.title) in \(plan.apps[0].rawValue)"
             reply("“\(query)”", spoken: "Review your search. Say confirm search or cancel.", remember: false)
         case .unsupportedApp:
+            #if IGRIS_CONTROL
+            if InstalledApp.requested(text) != nil { openExtra(text); return }
+            #endif
             reply("I can’t open that request. Try Open Notes, Open Chrome, or Open YouTube.")
         case .needsHelp:
             reply("Try Open Chrome, Search YouTube for jazz, What time is it in London, or Take a note. Say Stop listening to finish.")
@@ -413,8 +631,11 @@ final class LiveConversation: ObservableObject {
         work = Task { [weak self] in
             do {
                 try Task.checkCancellation()
-                let target = try await prepareControl(request)
                 guard let self, turn == id, check() else { return }
+                guard actionsAllowed() else { reply(actionDenied); return }
+                let target = try await prepareControl(request)
+                guard turn == id, check() else { return }
+                guard actionsAllowed() else { reply(actionDenied); return }
                 review = target
                 caption = "Review"
                 reply(target.label, spoken: "Check the preview. Say \(target.confirmation) or cancel.", remember: false)
@@ -431,7 +652,7 @@ final class LiveConversation: ObservableObject {
         work = Task { [weak self] in
             do {
                 try await review.consume { [weak self] in
-                    guard let self, turn == id, controlsEnabled, now() < expires, !Task.isCancelled else { return false }
+                    guard let self, turn == id, controlsEnabled, actionsAllowed(), now() < expires, !Task.isCancelled else { return false }
                     return check()
                 }
                 guard let self, turn == id, check() else { return }
@@ -445,6 +666,9 @@ final class LiveConversation: ObservableObject {
     #endif
 
     private func open(_ plan: OpenPlan) {
+        #if IGRIS_CONTROL
+        guard actionsAllowed() else { reply(actionDenied); return }
+        #endif
         phase = .opening
         response = "Opening \(plan.title)…"
         caption = "Checking app signatures"
@@ -455,6 +679,9 @@ final class LiveConversation: ObservableObject {
                 try Task.checkCancellation()
                 try await launch(plan) { [weak self] in
                     guard let self, turn == id, !Task.isCancelled else { return false }
+                    #if IGRIS_CONTROL
+                    guard actionsAllowed() else { return false }
+                    #endif
                     return check()
                 }
                 guard let self, turn == id, check() else { return }
@@ -506,6 +733,13 @@ final class LiveConversation: ObservableObject {
         response = text
         let aloud = spoken ?? text
         if remember { lastReply = String(aloud.prefix(480)) }
+        #if IGRIS_CONTROL
+        if onPhone {
+            phoneSpeech = muted ? "" : String(aloud.prefix(480))
+            resume(after: .zero)
+            return
+        }
+        #endif
         if muted || aloud.isEmpty { resume(after: .milliseconds(75)); return }
         phase = .speaking
         speakingSince = now()

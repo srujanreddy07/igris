@@ -4,9 +4,11 @@ import AppKit
 import Security
 
 /// This file is excluded from the normal app. All access is scoped to the
-/// verified, frontmost process. Never use screen coordinates or keystrokes.
+/// verified, frontmost process. The separate writer handles text insertion.
 @MainActor
 enum ForegroundControl {
+    static var authorized: Bool { AXIsProcessTrusted() }
+
     static func requestPermission() -> Bool {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         return AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
@@ -17,15 +19,20 @@ enum ForegroundControl {
         let app: SupportedApp
         let window: AXUIElement
         let element: AXUIElement
-        let cursor: CFIndex?
 
         func same(as prior: Target) -> Bool {
-            application == prior.application && app == prior.app && cursor == prior.cursor &&
+            application == prior.application && app == prior.app &&
                 CFEqual(window, prior.window) && CFEqual(element, prior.element)
         }
     }
 
     static func prepare(_ request: ControlRequest) async throws -> ControlReview {
+        if case .insert(let text) = request.action {
+            let field = try FocusedWriter.begin()
+            return ControlReview(label: "Insert “\(text)” in \(field.label)", confirmation: request.confirmation) { allowed in
+                try field.insert(text, allowed)
+            }
+        }
         let target = try await locate(request)
         guard let label = request.label(for: target.app) else { throw ControlIssue.unavailable }
         return ControlReview(label: label, confirmation: request.confirmation) { allowed in
@@ -33,14 +40,8 @@ enum ForegroundControl {
             try Task.checkCancellation()
             guard current.same(as: target), allowed(), AXIsProcessTrusted(), current.application.isActive,
                   !current.application.isTerminated else { throw ControlIssue.changed }
-            let status: AXError
-            if case .insert(let text) = request.action {
-                guard current.app == .textEdit, current.cursor != nil else { throw ControlIssue.selection }
-                status = AXUIElementSetAttributeValue(current.element, kAXSelectedTextAttribute as CFString, text as CFString)
-            } else {
-                guard request.menu(for: current.app) != nil else { throw ControlIssue.unavailable }
-                status = AXUIElementPerformAction(current.element, kAXPressAction as CFString)
-            }
+            guard request.menu(for: current.app) != nil else { throw ControlIssue.unavailable }
+            let status = AXUIElementPerformAction(current.element, kAXPressAction as CFString)
             guard status == .success else { throw ControlIssue.uncertain }
         }
     }
@@ -72,26 +73,17 @@ enum ForegroundControl {
               let window = query.element(root, kAXFocusedWindowAttribute),
               query.string(window, kAXSubroleAttribute) == kAXStandardWindowSubrole,
               query.flag(window, kAXModalAttribute) != true else { throw ControlIssue.front }
-        if case .insert = request.action {
-            guard app == .textEdit, let area = query.element(root, kAXFocusedUIElementAttribute),
-                  query.string(area, kAXRoleAttribute) == kAXTextAreaRole,
-                  query.string(area, kAXSubroleAttribute) != kAXSecureTextFieldSubrole,
-                  query.flag(area, kAXFocusedAttribute) == true,
-                  let parent = query.element(area, kAXWindowAttribute), CFEqual(parent, window),
-                  let cursor = query.insertionPoint(area) else { throw ControlIssue.selection }
-            return Target(application: application, app: app, window: window, element: area, cursor: cursor)
-        }
         guard let command = request.menu(for: app), let menuBar = query.element(root, kAXMenuBarAttribute),
               let parent = query.onlyChild(of: menuBar, role: kAXMenuBarItemRole, title: command.title),
               let menu = query.onlyChild(of: parent, role: kAXMenuRole),
               let item = query.onlyChild(of: menu, role: kAXMenuItemRole, title: command.item),
               query.flag(item, kAXEnabledAttribute) == true else { throw ControlIssue.unavailable }
-        return Target(application: application, app: app, window: window, element: item, cursor: nil)
+        return Target(application: application, app: app, window: window, element: item)
     }
 
     /// Each query has a strict time budget. Read only the selected menu and
     /// focused window metadata, never page content, a field value or clipboard.
-    private struct Lookup {
+    struct Lookup {
         let pid: pid_t
         private let until = ContinuousClock.now + .milliseconds(450)
         init(pid: pid_t) { self.pid = pid }
@@ -139,9 +131,7 @@ enum ForegroundControl {
         }
 
         func insertionPoint(_ area: AXUIElement) -> CFIndex? {
-            var settable = DarwinBoolean(false)
-            guard belongs(area), AXUIElementIsAttributeSettable(area, kAXSelectedTextAttribute as CFString, &settable) == .success,
-                  settable.boolValue, let value = read(area, kAXSelectedTextRangeAttribute),
+            guard belongs(area), let value = read(area, kAXSelectedTextRangeAttribute),
                   CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
             if let ranges = read(area, kAXSelectedTextRangesAttribute) as? [AXValue], ranges.count != 1 { return nil }
             var range = CFRange()

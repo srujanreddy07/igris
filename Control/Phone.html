@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#100e1b">
+<meta name="robots" content="noindex,nofollow">
+<title>Igris Control</title>
+<style nonce="__NONCE__">
+:root{font:16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color-scheme:dark;color:#faf8ff;background:#0d0b16;--accent:#c8b4ff;--muted:#b6afca;--edge:#ffffff1f}
+*{box-sizing:border-box}body,p,h1,h2{margin:0}body{background:radial-gradient(ellipse 90% 52% at 50% 18%,#31205275,transparent),linear-gradient(170deg,#13101f,#0d0b16);min-height:100vh;min-height:100dvh}
+button,input{color:inherit;font:inherit;border:none;min-height:46px}button{font-weight:610;background:transparent;cursor:pointer;border-radius:16px;touch-action:manipulation;transition:background .15s,transform .15s}button:active{transform:scale(.97)}button:disabled{cursor:default;opacity:.52}
+:focus-visible{outline:3px solid #dfceff;outline-offset:4px}button,svg{flex-shrink:0}svg{width:22px;height:22px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+[hidden]{display:none!important}main{margin:auto;max-width:540px;padding:max(14px,env(safe-area-inset-top)) 22px max(14px,env(safe-area-inset-bottom));display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+header,.line,.brand,.badge,.primary,.turn{display:flex;align-items:center;gap:9px}header,.line{justify-content:space-between}header{padding-bottom:13px;border-bottom:1px solid var(--edge)}.brand{letter-spacing:.16em;font:600 20px Georgia,serif}.brand img{width:43px;height:43px;border-radius:12px}
+.badge{font-size:13px;color:var(--muted)}.badge svg{width:16px;height:16px}.badge.online{color:#92e8c0}.badge.online::before{content:"";width:7px;height:7px;background:#86edbf;border-radius:50%}
+#setup{margin:auto 0;padding:36px 0}h1{font-size:32px;line-height:1.13;letter-spacing:-1px;margin:10px 0 16px}p{line-height:1.53;color:var(--muted)}.eyebrow{font-size:11px;letter-spacing:.14em;font-weight:700;color:var(--accent);text-transform:uppercase}
+#pair{display:grid;gap:12px;margin:26px 0 22px}input{padding:13px 16px;background:#ffffff08;border:1px solid var(--edge);border-radius:17px;min-width:0;width:100%;outline-offset:2px}input::placeholder{color:#a59db9}#code{text-align:center;letter-spacing:.16em;font:500 22px ui-monospace,monospace}
+.primary{justify-content:center;font-size:17px;min-height:56px;background:linear-gradient(115deg,#7946df,#5836c2);box-shadow:inset 0 1px #caa3ff75,0 6px 20px #4e28ac28}
+#main{flex:1;display:flex;flex-direction:column;gap:14px}.hero{display:flex;gap:4px;align-items:center;flex-direction:column;margin:auto 0;padding:18px 0 4px;text-align:center}h2{font-size:25px;letter-spacing:-.55px;font-weight:660}#mode{font-size:14px;color:var(--muted);margin:4px auto 0}#signal{height:clamp(96px,17dvh,156px);width:100%;display:grid;place-items:center;position:relative;margin-bottom:6px;isolation:isolate}
+#signal::before,#signal::after{content:"";position:absolute;border-radius:100%;z-index:-1;inset:7% 27%;filter:blur(25px);background:#8549ed40}#signal::after{inset:21% 19%;background:#4f23d927}
+#signal svg{width:min(82%,286px);height:100%;stroke:none;overflow:visible}#signal rect{transform-origin:center;animation:breathe 3s ease-in-out infinite;animation-delay:calc(var(--n)*-.15s)}
+#signal rect:nth-of-type(3n){--n:1}#signal rect:nth-of-type(3n+1){--n:2}#signal rect:nth-of-type(3n+2){--n:4}
+body[data-phase="listening"] #signal rect,body[data-phase="speaking"] #signal rect{animation-duration:.62s}body[data-phase="listening"] #talk{background:#812d54;box-shadow:inset 0 0 0 1px #ff7fa777}
+body[data-phase="thinking"] #signal{animation:pulse 1s ease-in-out infinite}body[data-phase="speaking"] #signal::before{background:#326c8b80}
+@keyframes breathe{0%,100%{transform:scaleY(.68)}50%{transform:scaleY(1.08)}}@keyframes pulse{50%{opacity:.48}}
+@media(prefers-reduced-motion:reduce){*,::after,::before{animation:none!important;transition:none!important}}
+#dialogue{background:#ffffff06;border:1px solid var(--edge);border-radius:22px;padding:15px 18px 18px;overflow-wrap:anywhere}#heard{font-size:14px;color:#beb6d4;max-height:70px;overflow:auto;border-bottom:1px solid var(--edge);padding-bottom:13px;margin-bottom:13px;white-space:pre-wrap}
+#reply{line-height:1.45;color:#f6f3ff;font-size:18px;white-space:pre-wrap;max-height:28dvh;overflow:auto;margin-top:6px}#read{color:var(--accent);font-size:14px;margin:-9px -6px -9px auto;padding:6px}#read svg{width:18px;margin-right:3px}
+#examples{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.chip{min-height:39px;padding:6px 11px;font-size:14px;background:#b99af513;color:#d1bcff;border:1px solid #c9aaff22;border-radius:13px}
+#note{font-size:14px;line-height:1.4;color:#ffc0cf;margin:12px 0 0;overflow-wrap:anywhere}
+#request{display:flex;align-items:center;border-radius:18px;padding:4px;background:#ffffff08;border:1px solid var(--edge)}#words{border:none;background:none;padding:10px 12px;min-height:42px}#send{min-height:42px;width:45px;color:var(--accent);background:#d4bcff12;border-radius:14px}
+.controls{margin-top:auto}.turn{margin-bottom:12px}#talk{flex:1}#talk svg{width:23px}#finish{background:#342750;padding:0 16px;min-height:56px}#typing{background:#403165;color:#efdeff;text-align:left;padding:12px 16px;font-size:14px;width:100%}
+#tips{font-size:13px;line-height:1.45;min-height:19px;text-align:center;margin:2px 0;color:var(--muted)}footer{border-top:1px solid var(--edge);margin-top:16px;padding-top:5px}footer button{font-size:14px;color:var(--muted);padding:4px}footer button:last-child{color:#ffafc3}footer svg{width:19px;margin-right:4px}#quiet[aria-pressed="false"]{color:var(--accent)}
+@media(max-height:700px){.hero{padding:8px 0 0}#signal{height:75px}#main{gap:11px}#examples{margin-top:9px}.brand img{width:34px;height:34px}#reply{font-size:17px;max-height:18dvh}.primary,#finish{min-height:50px}footer{margin-top:10px}}
+</style>
+</head>
+<body data-phase="idle">
+<main>
+<header>
+  <div class="brand"><img alt="" src="data:image/png;base64,__MARK__">IGRIS</div>
+  <div class="badge" id="badge"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><span id="link">Private link</span></div>
+</header>
+<p id="note" role="alert" hidden></p>
+<section id="setup">
+  <div class="eyebrow">Igris Control</div>
+  <h1 id="pairTitle">Pair with your Mac</h1>
+  <p id="pairHint">Open iPhone in Igris Control on your Mac. Scan the QR code or enter the ten digits shown there.</p>
+  <form id="pair">
+    <label class="eyebrow" for="code">One-time code</label>
+    <input id="code" inputmode="numeric" enterkeyhint="go" pattern="[0-9]{10}" maxlength="10" autocomplete="off" required>
+    <button class="primary" type="submit" id="connect">Connect</button>
+  </form>
+  <p>Use the same Tailscale account on both devices. Only pair a phone you control.</p>
+</section>
+<section id="main" hidden>
+  <div class="hero">
+    <div id="signal" aria-hidden="true">
+      <svg viewBox="0 0 276 140">
+        <defs><linearGradient id="ink" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f1d9ff"/><stop offset=".46" stop-color="#b99aff"/><stop offset="1" stop-color="#7547e3"/></linearGradient></defs>
+        <g fill="url(#ink)" id="bars"></g>
+      </svg>
+    </div>
+    <h2 id="state" role="status">Ready to talk</h2>
+    <p id="mode">Checking your Mac…</p>
+  </div>
+  <button id="typing" type="button" hidden></button>
+  <div id="dialogue">
+    <p id="heard" hidden></p>
+    <div class="line">
+      <div class="eyebrow">Igris</div>
+      <button id="read" type="button" hidden><svg viewBox="0 0 24 24"><path d="M4 10v5h4l5 4V5L8 10H4M17 9a4 4 0 0 1 0 6M20 6a8 8 0 0 1 0 12"/></svg>Replay</button>
+    </div>
+    <p id="reply" aria-live="polite">What can I do for you?</p>
+    <div id="examples">
+      <button type="button" class="chip">Open PyCharm</button>
+      <button type="button" class="chip">Time in London</button>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="turn">
+      <button id="talk" type="button" class="primary"><svg id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg><span id="talkTitle">Talk</span></button>
+      <button id="finish" type="button" hidden>Done</button>
+    </div>
+    <form id="request">
+      <input id="words" placeholder="Or type a request" aria-label="Request" type="text" enterkeyhint="send" maxlength="1200" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button type="submit" id="send" aria-label="Send to Igris"><svg viewBox="0 0 24 24"><path d="M12 19V5m-7 7 7-7 7 7"/></svg></button>
+    </form>
+  </div>
+  <p id="tips">Keep Safari open. Audio goes to your Mac.</p>
+  <footer class="line">
+    <button id="quiet" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 10v5h4l5 4V5L8 10H4M17 9a4 4 0 0 1 0 6M20 6a8 8 0 0 1 0 12"/></svg><span id="volume">Speak replies</span></button>
+    <button id="disconnect" type="button">Disconnect</button>
+  </footer>
+</section>
+</main>
+<script nonce="__NONCE__">
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const pauseFor = ms => new Promise(resolve => setTimeout(resolve, ms));
+const tab = "igris.private.v1";
+const encoder = new TextEncoder();
+let key = "", sequence = 0, version = 0, windowID = 0;
+let handsFree = false, pending = false, listening = false, quiet = false, currentTyping = "";
+let audio, stream, source, worklet, sink, player, abort, stopPlayback;
+let history = [], frames = [], voiced = 0, quietFor = 0, noise = .002, length = 0, timer, lastAnswer;
+let fragment = location.hash.slice(1);
+if (fragment) historyReplace();
+function historyReplace() { window.history.replaceState(null, "", location.pathname); }
+function store() {
+  try {
+    if (key) sessionStorage.setItem(tab, JSON.stringify({key, sequence}));
+    else sessionStorage.removeItem(tab);
+  } catch {}
+}
+try {
+  const saved = JSON.parse(sessionStorage.getItem(tab) || "{}");
+  if (/^[a-f0-9]{64}$/.test(saved.key) && Number.isSafeInteger(saved.sequence) && saved.sequence >= 0) {
+    key = saved.key;
+    sequence = saved.sequence;
+  }
+} catch {}
+[10,19,24,16,39,65,38,55,88,114,69,43,76,129,93,56,41,67,98,62,39,49,29,21,12].forEach((height,i) => {
+  const bar = document.createElementNS("http://www.w3.org/2000/svg","rect");
+  for (const [name,value] of Object.entries({x:3+i*11,y:70-height/2,width:6,height,rx:3})) bar.setAttribute(name,value);
+  $("bars").append(bar);
+});
+function note(message="") { $("note").hidden = !message; $("note").textContent = message; }
+function phase(value, label, tips) {
+  document.body.dataset.phase = value;
+  $("state").textContent = label;
+  $("tips").textContent = tips;
+  $("talkTitle").textContent = handsFree || pending || value === "speaking" ? "Stop" : "Talk";
+  $("mic").hidden = $("talkTitle").textContent === "Stop";
+  $("finish").hidden = value !== "listening" && value !== "speaking";
+  $("finish").textContent = value === "speaking" ? "Skip" : "Done";
+  $("send").disabled = pending || handsFree || value === "speaking";
+  $("words").disabled = $("send").disabled;
+  $("read").disabled = pending || handsFree || value === "speaking";
+  $("typing").disabled = pending || value === "speaking";
+  for (const item of document.querySelectorAll(".chip")) item.disabled = $("send").disabled;
+}
+function ready() { phase("idle", "Ready to talk", "Keep Safari open. Audio goes to your Mac."); }
+function mode(data) {
+  currentTyping = data.typing || "";
+  $("mode").textContent = currentTyping ? "Dictating on your Mac" : !data.actions ? "Questions only" :
+    data.canType ? "App control and typing available" : "App control available";
+  $("typing").hidden = !currentTyping;
+  $("typing").textContent = "Typing in " + currentTyping + "  ·  Tap to stop";
+  $("volume").textContent = data.muted ? "Say “Unmute replies”" : quiet ? "Replies muted" : "Speak replies";
+  $("quiet").setAttribute("aria-pressed", String(quiet || data.muted));
+}
+function showConnected(data) {
+  $("setup").hidden = true;
+  $("main").hidden = false;
+  $("badge").classList.add("online");
+  $("link").textContent = "Connected";
+  $("code").value = "";
+  mode(data);
+  ready();
+  note();
+}
+function forget(message) {
+  halt(false);
+  key = ""; sequence = 0; currentTyping = ""; lastAnswer = null;
+  store();
+  $("main").hidden = true;
+  $("setup").hidden = false;
+  $("pair").hidden = false;
+  $("badge").classList.remove("online");
+  $("link").textContent = "Private link";
+  $("heard").textContent = $("words").value = "";
+  $("reply").textContent = "What can I do for you?";
+  $("read").hidden = $("heard").hidden = true;
+  $("examples").hidden = false;
+  $("pairTitle").textContent = "Pair with your Mac";
+  $("pairHint").textContent = "Create a new pairing code in Igris Control, then scan it or enter the ten digits.";
+  note(message);
+}
+async function send(path, payload="", interruptible=false, keepalive=false) {
+  const timeout = new AbortController();
+  const headers = {"Content-Type":"application/octet-stream","X-Igris":"1"};
+  if (path !== "/pair") {
+    if (!key) throw new Error("Pair with your Mac first.");
+    headers.Authorization = "Bearer " + key;
+    headers["X-Igris-Turn"] = String(++sequence);
+    if (interruptible && !quiet) headers["X-Igris-Voice"] = "pcm";
+    store();
+  }
+  if (interruptible) abort = timeout;
+  const limit = setTimeout(() => timeout.abort(), interruptible ? 45000 : 10000);
+  let response, result;
+  try {
+    response = await fetch(path, {method:"POST", headers, cache:"no-store", credentials:"omit",
+      mode:"same-origin", redirect:"error", keepalive, signal:timeout.signal,
+      body: typeof payload === "string" ? encoder.encode(payload) : payload});
+    result = await response.json();
+  } catch {
+    throw new Error("Mac unreachable. Check Tailscale and keep the Mac awake. Check the last action before repeating.");
+  } finally {
+    clearTimeout(limit);
+    if (abort === timeout) abort = undefined;
+  }
+  if (!response.ok) {
+    if (response.status === 401 && path !== "/pair") forget("The private session ended. Pair again.");
+    throw new Error(result.error || "Request declined.");
+  }
+  return result;
+}
+async function pair(code) {
+  $("connect").disabled = true;
+  $("pairTitle").textContent = "Connecting…";
+  note();
+  try {
+    const info = await send("/pair", code);
+    if (!/^[a-f0-9]{64}$/.test(info.token)) throw new Error("Pairing failed.");
+    key = info.token; sequence = 0;
+    store();
+    showConnected(info);
+  } catch(error) {
+    $("pair").hidden = false;
+    $("pairTitle").textContent = "Pair with your Mac";
+    note(error.message);
+  } finally {
+    $("connect").disabled = false;
+    $("code").value = "";
+  }
+}
+function enableSound() {
+  try {
+    if (!audio || audio.state === "closed") audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== "running") audio.resume().catch(() => {});
+  } catch {}
+}
+function muteInput() {
+  listening = false;
+  windowID++;
+  clearTimeout(timer);
+  if (worklet?.port) worklet.port.postMessage({active:false, version:windowID});
+  stream?.getAudioTracks().forEach(track => { track.enabled = false; });
+  frames = []; history = []; length = voiced = quietFor = 0;
+}
+function closeInput() {
+  muteInput();
+  stream?.getTracks().forEach(track => track.stop());
+  if (worklet?.port) { worklet.port.onmessage = null; worklet.port.close(); }
+  if (worklet && !worklet.port) worklet.onaudioprocess = null;
+  for (const node of [source, worklet, sink]) node?.disconnect();
+  stream = source = worklet = sink = undefined;
+}
+function halt(notify=true) {
+  ++version;
+  const announcePause = pending || handsFree || currentTyping;
+  handsFree = pending = false;
+  abort?.abort();
+  stopPlayback?.();
+  closeInput();
+  if (audio && audio.state !== "closed") audio.close().catch(() => {});
+  audio = undefined;
+  if (notify && announcePause && key) {
+    const token = version;
+    send("/pause","",false,true).then(data => { if (token === version) mode(data); })
+      .catch(() => { if (token === version) note("Mic stopped. Check the Mac before repeating a request."); });
+  }
+  ready();
+}
+async function dial() {
+  const token = ++version;
+  handsFree = true;
+  note();
+  phase("starting","Starting microphone…","Allow Safari to use your microphone.");
+  enableSound();
+  try {
+    if (!audio || !navigator.mediaDevices?.getUserMedia) throw new Error("No audio input");
+    const input = await navigator.mediaDevices.getUserMedia({audio:{
+      channelCount:1, echoCancellation:true, noiseSuppression:true, autoGainControl:true
+    }, video:false});
+    if (version !== token || document.hidden) { input.getTracks().forEach(track => track.stop()); return; }
+    stream = input;
+    const track = input.getAudioTracks()[0];
+    track.onended = () => {
+      if (version === token) { halt(); note("The microphone stopped. Tap Talk to resume."); }
+    };
+    source = audio.createMediaStreamSource(input);
+    let node;
+    if (audio.audioWorklet && window.AudioWorkletNode) {
+      try {
+        await audio.audioWorklet.addModule("/capture.js", {credentials:"omit"});
+        if (version !== token) return;
+        node = new AudioWorkletNode(audio,"igris-input");
+        node.port.onmessage = event => {
+          if (version === token && event.data.version === windowID) acceptFrame(event.data.frame);
+        };
+      } catch { /* Older Safari builds can use the same detector below. */ }
+    }
+    if (version !== token) return;
+    if (!node) {
+      node = audio.createScriptProcessor(2048,1,1);
+      node.onaudioprocess = event => {
+        if (version === token && listening) acceptFrame(new Float32Array(event.inputBuffer.getChannelData(0)));
+      };
+    }
+    worklet = node;
+    sink = audio.createGain();
+    sink.gain.value = 0;
+    source.connect(worklet).connect(sink).connect(audio.destination);
+    await audio.resume();
+    if (version === token) listen();
+  } catch(error) {
+    if (version !== token) return;
+    halt();
+    note("Allow the microphone for this site in Safari, or dictate with the iPhone keyboard.");
+  }
+}
+function listen() {
+  if (!handsFree || !stream || document.hidden) return;
+  muteInput();
+  listening = true;
+  noise = .002;
+  stream.getAudioTracks().forEach(track => { track.enabled = true; });
+  worklet.port?.postMessage({active:true, version:windowID});
+  phase("listening",currentTyping ? "Typing as you speak" : "Listening…",
+    currentTyping ? "Say “Stop typing” to return to commands." : "Pause for a reply, or tap Done.");
+  timer = setTimeout(() => {
+    if (listening) { halt(); note("Mic paused after a minute. Tap Talk to resume."); }
+  },60000);
+}
+function acceptFrame(frame) {
+  if (!listening || !audio) return;
+  let energy = 0;
+  for (let i=0;i<frame.length;i++) energy += frame[i] * frame[i];
+  const rms = Math.sqrt(energy/frame.length), dt = frame.length/audio.sampleRate;
+  const loud = rms > Math.max(.006, noise*3.1);
+  if (!frames.length) {
+    history.push(frame);
+    if (history.length > Math.ceil(.32/dt)) history.shift();
+    if (!loud) noise = Math.min(.035, noise*.93 + rms*.07);
+    voiced = loud ? voiced+dt : Math.max(0,voiced-dt);
+    if (voiced < .065) return;
+    frames = history;
+    history = [];
+    length = frames.length * dt;
+    $("state").textContent = currentTyping ? "Dictating…" : "I’m listening";
+    return;
+  }
+  frames.push(frame);
+  length += dt;
+  quietFor = loud ? 0 : quietFor + dt;
+  if (length > 25) {
+    halt();
+    note("Request too long. Nothing sent. Try a shorter phrase.");
+  } else if (quietFor >= (currentTyping ? .8 : .62)) finish();
+}
+function pcm16(chunks, rate) {
+  const frames = chunks.reduce((total,c) => total+c.length,0);
+  const input = new Float32Array(frames);
+  let index = 0;
+  for (const chunk of chunks) { input.set(chunk,index); index += chunk.length; }
+  const stride = rate/16000;
+  const raw = new ArrayBuffer(Math.floor(frames/stride)*2);
+  const view = new DataView(raw);
+  for (let i=0;i<raw.byteLength/2;i++) {
+    const a = Math.floor(i*stride), b = Math.min(frames,Math.max(a+1,Math.floor((i+1)*stride)));
+    let sum = 0;
+    for (let j=a;j<b;j++) sum += input[j];
+    const value = Math.max(-1,Math.min(1,sum / (b-a)));
+    view.setInt16(i*2,Math.round(value*32767),true);
+  }
+  return raw;
+}
+function finish() {
+  if (!listening) return;
+  if (!frames.length || length < .18) { note("Speak a request first."); return; }
+  const body = pcm16(frames, audio.sampleRate);
+  muteInput();
+  request("/voice",body,version);
+}
+function play(result) {
+  return new Promise(resolve => {
+    let ended = false, expiry, started = false;
+    function end(ok=true) {
+      if (ended) return;
+      ended = true;
+      clearTimeout(expiry);
+      if (player) { player.onended = null; try { player.stop(); player.disconnect(); } catch {} }
+      player = undefined;
+      stopPlayback = undefined;
+      resolve(ok);
+    }
+    stopPlayback = () => {
+      end();
+      window.speechSynthesis?.cancel();
+    };
+    if (result.samples && audio?.state === "running") {
+      try {
+        const binary = atob(result.samples);
+        const samples = audio.createBuffer(1,binary.length/2,result.rate);
+        const channel = samples.getChannelData(0);
+        for (let i=0;i<channel.length;i++) {
+          const number = binary.charCodeAt(i*2) | (binary.charCodeAt(i*2+1)<<8);
+          channel[i] = (number >= 32768 ? number-65536 : number)/32768;
+        }
+        player = audio.createBufferSource();
+        player.buffer = samples;
+        player.connect(audio.destination);
+        player.onended = () => end();
+        player.start();
+        expiry = setTimeout(() => end(false),(samples.duration + 2)*1000);
+        return;
+      } catch {}
+    }
+    if (!window.speechSynthesis || !result.speak) { end(false); return; }
+    const words = new SpeechSynthesisUtterance(result.speak);
+    const voice = speechSynthesis.getVoices().find(item => item.localService && /^en-US/i.test(item.lang));
+    if (voice) words.voice = voice;
+    words.lang = "en-US";
+    words.onstart = () => {
+      started = true;
+      clearTimeout(expiry);
+      expiry = setTimeout(() => { end(false); speechSynthesis.cancel(); },42000);
+    };
+    words.onend = () => end();
+    words.onerror = () => end(false);
+    speechSynthesis.speak(words);
+    if (!started) expiry = setTimeout(() => { end(false); speechSynthesis.cancel(); },3000);
+  });
+}
+async function request(path,body,token) {
+  if (pending || !key) return;
+  pending = true;
+  note();
+  $("examples").hidden = true;
+  phase("thinking","Working on your Mac…","The microphone is paused.");
+  try {
+    const result = await send(path,body,true);
+    if (version !== token) return;
+    pending = false;
+    mode(result);
+    $("heard").textContent = result.heard;
+    $("heard").hidden = !result.heard;
+    $("reply").textContent = result.reply;
+    $("reply").scrollTop = 0;
+    lastAnswer = result;
+    $("read").hidden = !result.speak;
+    if (!quiet && result.speak) {
+      phase("speaking","Speaking…","Igris will wait until the reply ends.");
+      const ok = await play(result);
+      if (version !== token) return;
+      if (!ok) note("Tap Replay to hear this answer.");
+      await pauseFor(170);
+    }
+    if (version !== token) return;
+    if (result.ended) { halt(false); return; }
+    if (handsFree) listen(); else ready();
+  } catch(error) {
+    if (version !== token) return;
+    if (handsFree && error.message.startsWith("I couldn’t hear")) {
+      pending = false; note(error.message); listen(); return;
+    }
+    halt(); note(error.message);
+  }
+}
+$("pair").onsubmit = event => { event.preventDefault(); pair($("code").value.trim()); };
+$("talk").onclick = () => {
+  if (handsFree || pending || stopPlayback) halt();
+  else dial();
+};
+$("finish").onclick = () => { if (stopPlayback) stopPlayback(); else finish(); };
+$("request").onsubmit = event => {
+  event.preventDefault();
+  if (pending || handsFree || stopPlayback) return;
+  const text = $("words").value.trim();
+  if (!text) return;
+  if (encoder.encode(text).byteLength > 1200) { note("Use a shorter request."); return; }
+  $("words").value = "";
+  $("words").blur();
+  enableSound();
+  request("/text", text, ++version);
+};
+$("typing").onclick = () => {
+  if (pending || stopPlayback) return;
+  if (listening) muteInput();
+  enableSound();
+  request("/text","Stop typing",version);
+};
+$("quiet").onclick = () => {
+  if ($("volume").textContent.includes("Unmute")) {
+    if (pending || stopPlayback) return;
+    if (listening) muteInput();
+    quiet = false; enableSound(); request("/text","Unmute replies",version); return;
+  }
+  quiet = !quiet;
+  if (quiet) stopPlayback?.();
+  $("quiet").setAttribute("aria-pressed",String(quiet));
+  $("volume").textContent = quiet ? "Replies muted" : "Speak replies";
+};
+$("read").onclick = async () => {
+  if (!lastAnswer || handsFree || pending || stopPlayback) return;
+  const token = ++version;
+  enableSound();
+  phase("speaking","Speaking…","Tap Skip to finish.");
+  const ok = await play(lastAnswer);
+  if (token !== version) return;
+  if (!ok) note("Check iPhone media volume and audio output.");
+  ready();
+};
+$("disconnect").onclick = async () => {
+  halt(false);
+  $("disconnect").disabled = $("talk").disabled = $("send").disabled = true;
+  let status = "iPhone disconnected.";
+  try { await send("/disconnect","",false,true); }
+  catch { status = "This tab is signed out. Confirm disconnection on your Mac."; }
+  forget(status);
+  $("disconnect").disabled = $("talk").disabled = $("send").disabled = false;
+};
+for (const button of document.querySelectorAll(".chip")) {
+  button.onclick = () => { $("words").value = button.textContent; $("words").focus(); };
+}
+function background() {
+  if (handsFree || pending || stopPlayback || currentTyping || audio) halt();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) background();
+  else if (key && !pending && !handsFree) {
+    const token = version;
+    send("/state").then(data => { if (token === version) mode(data); }).catch(error => note(error.message));
+  }
+});
+window.addEventListener("pagehide",background);
+if (/^[a-f0-9]{64}$/.test(fragment)) {
+  $("pair").hidden = true;
+  pair(fragment);
+  fragment = "";
+} else if (key) {
+  $("pair").hidden = true;
+  $("pairTitle").textContent = "Reconnecting…";
+  send("/state").then(showConnected).catch(error => {
+    $("pairTitle").textContent = "Reconnect to your Mac";
+    $("pair").hidden = false;
+    note(error.message);
+  });
+}
+})();
+</script>
+</body>
+</html>
